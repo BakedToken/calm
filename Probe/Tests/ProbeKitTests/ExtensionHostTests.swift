@@ -46,17 +46,25 @@ final class ExtensionHostTests: XCTestCase {
         let before = try await passkeysAvailable(in: page)
         XCTAssertEqual(before, false, "Bramble's passkeys are off until switched on")
 
-        let reply = try await settings.callAsyncJavaScript(
-            """
-            const reply = await browser.runtime.sendMessage(
-                {type: 'PASSKEY_PROVIDER_SET_ENABLED', payload: {enabled: true}});
-            return reply.ok;
-            """,
-            contentWorld: .page)
-        XCTAssertEqual(reply as? Bool, true)
+        try await switchOnPasskeys(from: settings)
 
         let after = try await passkeysAvailable(in: page)
         XCTAssertEqual(after, true)
+    }
+
+    /// macOS puts an extension's background to sleep after 30 seconds, even while it waits for someone
+    /// to click. A passkey card left open for longer would then do nothing.
+    func testBackgroundStaysAwake() async throws {
+        let host = try await loadedHost()
+        let page = try await openPage(in: host)
+        // This switch isn't saved, only remembered, so Bramble forgets it if it goes to sleep.
+        try await switchOnPasskeys(from: openExtensionPage("options.html", in: host))
+        windows.removeLast().close()
+
+        try await Task.sleep(for: .seconds(45))
+
+        let stillOn = try await passkeysAvailable(in: page)
+        XCTAssertEqual(stillOn, true)
     }
 
     /// The screen where the vault is made and unlocked.
@@ -121,6 +129,17 @@ final class ExtensionHostTests: XCTestCase {
         show(page)
         try await waitUntilLoaded(page, at: "safari-web-extension://")
         return page
+    }
+
+    private func switchOnPasskeys(from settings: WKWebView) async throws {
+        let reply = try await settings.callAsyncJavaScript(
+            """
+            const reply = await browser.runtime.sendMessage(
+                {type: 'PASSKEY_PROVIDER_SET_ENABLED', payload: {enabled: true}});
+            return reply.ok;
+            """,
+            contentWorld: .page)
+        XCTAssertEqual(reply as? Bool, true)
     }
 
     private func assertShowsText(_ page: WKWebView) async throws {
