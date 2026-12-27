@@ -19,7 +19,7 @@ Download `CalmProbe-A.zip` from the [releases page](https://github.com/BakedToke
 ## Passkeys (the test that matters most)
 
 **2. Make a test vault.**
-Click Bramble at the top right. Create a new vault with a made-up password. Don't link it to a vault you already have.
+Click Bramble at the top right, then "Create your vault", and use a made-up password. Don't choose "Join from another device" or "Restore or import", because those bring in a real vault.
 
 - Did it work?
 
