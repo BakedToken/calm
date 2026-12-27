@@ -59,6 +59,22 @@ final class ExtensionHostTests: XCTestCase {
         XCTAssertEqual(after, true)
     }
 
+    /// The screen behind Bramble's button, where the vault is made and unlocked.
+    func testBrambleScreenAppears() async throws {
+        let host = try await loadedHost(recordsErrors: true)
+        let popup = try await openExtensionPage("popup.html", in: host)
+
+        for _ in 0..<100 {
+            let text = try await popup.callAsyncJavaScript(
+                "return document.body.innerText.trim()", contentWorld: .page) as? String
+            if text?.isEmpty == false { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let report = await ExtensionPageReport.make(for: popup)
+        let errors = host.context?.errors.map(\.localizedDescription) ?? []
+        XCTFail("Bramble's screen stayed empty for 20 seconds.\n\(report)\nExtension errors: \(errors)")
+    }
+
     func testStorageSurvivesReload() async throws {
         let storeID = UUID()
         let first = try await loadedHost(storeID: storeID)
@@ -77,8 +93,10 @@ final class ExtensionHostTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func loadedHost(storeID: UUID = UUID()) async throws -> ExtensionHost {
-        let host = ExtensionHost(storeID: storeID)
+    private func loadedHost(
+        storeID: UUID = UUID(), recordsErrors: Bool = false
+    ) async throws -> ExtensionHost {
+        let host = ExtensionHost(storeID: storeID, recordsErrors: recordsErrors)
         try await host.load(from: Self.brambleFolder())
         return host
     }

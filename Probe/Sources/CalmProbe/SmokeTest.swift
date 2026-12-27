@@ -22,7 +22,8 @@ enum SmokeTest {
         }
         let pageShows = await showsText(page)
         let popupShows = await showsText(popup)
-        finish(problem: "after 60 seconds, website: \(pageShows), Bramble: \(popupShows)")
+        let report = await ExtensionPageReport.make(for: popup)
+        finish(problem: "after 60 seconds, website: \(pageShows), Bramble: \(popupShows)\n\(report)")
     }
 
     static func finish(problem: String?) -> Never {

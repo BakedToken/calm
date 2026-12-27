@@ -23,12 +23,16 @@ public final class ExtensionHost: NSObject {
     private let pageConfiguration: WKWebViewConfiguration
     private var popupWindows: [ExtensionPopupWindow] = []
 
-    /// `storeID` names where the extension's data and website data are saved.
-    public init(storeID: UUID) {
+    /// `storeID` names where the extension's data and website data are saved. `recordsErrors` keeps
+    /// each page's errors for `ExtensionPageReport`.
+    public init(storeID: UUID, recordsErrors: Bool = false) {
         _ = Self.registerScheme
         let store = WKWebsiteDataStore(forIdentifier: storeID)
         pageConfiguration = WKWebViewConfiguration()
         pageConfiguration.websiteDataStore = store
+        if recordsErrors {
+            pageConfiguration.userContentController.addUserScript(ExtensionPageReport.errorLog)
+        }
 
         // The controller keeps a copy of its configuration, so everything is set before it's made.
         let configuration = WKWebExtensionController.Configuration(identifier: storeID)

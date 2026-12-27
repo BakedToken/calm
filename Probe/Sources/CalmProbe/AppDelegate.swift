@@ -15,7 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let host = ExtensionHost(storeID: Self.storeID)
+        let host = ExtensionHost(storeID: Self.storeID, recordsErrors: isSmokeTest)
         let controller = ProbeWindowController(host: host)
         windowController = controller
         controller.show(ChecksPanel(probe: controller))
