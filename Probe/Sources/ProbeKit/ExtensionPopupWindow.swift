@@ -1,5 +1,6 @@
 // Adapted from Nook's ExtensionPopupWindow.swift, licensed under GPL-3.0.
 // https://github.com/nook-browser/Nook
+// Changed for Calm Probe on 27 December 2026.
 
 import AppKit
 import WebKit

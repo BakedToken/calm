@@ -22,6 +22,7 @@ public final class ExtensionHost: NSObject {
 
     private let pageConfiguration: WKWebViewConfiguration
     private var popupWindows: [ExtensionPopupWindow] = []
+    private var keepAwake: Task<Void, Never>?
 
     /// `storeID` names where the extension's data and website data are saved. `recordsErrors` keeps
     /// each page's errors for `ExtensionPageReport`.
@@ -63,6 +64,7 @@ public final class ExtensionHost: NSObject {
         try controller.load(context)
         self.context = context
         try await startBackground()
+        keepBackgroundAwake()
     }
 
     /// Opens the popup of the extension's toolbar button.
@@ -79,8 +81,22 @@ public final class ExtensionHost: NSObject {
         try await context.loadBackgroundContent()
     }
 
+    /// macOS puts the background to sleep 30 seconds after its last event, even while Bramble waits
+    /// for someone to click its passkey card. The request is then lost. Asking for the background
+    /// again restarts that countdown.
+    private func keepBackgroundAwake() {
+        keepAwake?.cancel()
+        keepAwake = Task { [weak context] in
+            while (try? await Task.sleep(for: .seconds(20))) != nil {
+                guard let context else { return }
+                try? await context.loadBackgroundContent()
+            }
+        }
+    }
+
     public func unload() throws {
         guard let context else { return }
+        keepAwake?.cancel()
         popupWindows.forEach { $0.window.close() }
         try controller.unload(context)
         self.context = nil

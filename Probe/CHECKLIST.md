@@ -1,6 +1,6 @@
 # Calm Probe checklist
 
-This takes about 20 minutes. Calm Probe is a test app, not the browser. It shows what will work in Calm on your Mac.
+This takes about 25 minutes. Calm Probe is a test app, not the browser. It shows what will work in Calm on your Mac.
 
 Two rules:
 
@@ -12,43 +12,65 @@ If something doesn't match what's written here, note what you saw and carry on.
 ## Install
 
 **1. Install version A.**
-Download `CalmProbe-A.zip` from the [releases page](https://github.com/BakedToken/calm/releases), open it, and drag CalmProbe to Applications. Open it. Your Mac will block it, because it isn't registered with Apple. Go to System Settings > Privacy & Security, scroll down, and click Open Anyway.
+
+1. Download `CalmProbe-A.zip` from the [releases page](https://github.com/BakedToken/calm/releases) and open it.
+2. Drag CalmProbe to Applications, then open it from there. Your Mac will block it, because it isn't registered with Apple.
+3. Go to System Settings > Privacy & Security, scroll down, and click Open Anyway.
 
 - Did it open?
 
 ## Passkeys (the test that matters most)
 
 **2. Make a test vault.**
-Click Bramble at the top right, then "Create your vault", and use a made-up password. Don't choose "Join from another device" or "Restore or import", because those bring in a real vault.
+
+1. Click Bramble at the top right, then "Create your vault". A separate Bramble window opens. Don't choose "Join from another device" or "Restore or import", because those bring in a real vault.
+2. Type a made-up password of at least 8 characters, twice. You'll need it again, so write it down.
+3. Bramble shows an emergency code. You don't need it for this test, and its Download button doesn't work in this app. Click "I've saved it, continue".
+4. When it says you can close the tab, close that window.
 
 - Did it work?
 
 **3. Turn on passkeys.**
-In Bramble, open Settings > General. Under Passkeys, turn on "Use Bramble for passkeys".
+
+1. Click Bramble again, then the gear.
+2. In General, find Passkeys and turn on "Use Bramble for passkeys".
 
 - Did it stay on?
 
 **4. Create and use a passkey.**
-Click Open passkey test site. Type a made-up name and click Register. Bramble should ask to save a passkey. Then click Authenticate.
+
+1. Click Open passkey test site.
+2. Type a made-up name and click Register. Bramble shows a small card in the page that asks "Save a passkey?". Click Save passkey.
+3. Click Authenticate. On Bramble's card, click Use passkey.
 
 - Did Register work?
 - Did Authenticate work?
 - If not, what did the site or Bramble say?
 
 **5. Use it again after a restart.**
-Quit Calm Probe with ⌘Q and open it again. Type the same name and click Authenticate. Bramble will ask for your vault password.
+
+1. Quit Calm Probe with ⌘Q and open it again.
+2. Type the same name and click Authenticate. Bramble's card now says "Unlock & Use". Click it and type your vault password.
 
 - Did it work?
 
 **6. Change your mind halfway.**
-Lock Bramble. On the test site, click Authenticate, then close Bramble's window without typing the password. The site should show an error. This can take up to 3 minutes.
+
+1. Click Open passkey test site.
+2. Click Bramble, then the padlock, to lock the vault. Click the page to close Bramble.
+3. Type the same name and click Authenticate, then click Unlock & Use on Bramble's card.
+4. When Bramble asks for your password, don't type it. Click the page instead, and Bramble closes.
+5. Wait up to 3 minutes. The site should show an error.
 
 - Did it show an error, or keep waiting?
 
 ## Passwords
 
 **7. Save and fill a password.**
-Click Open login test page. Type a made-up username and password and click Sign in. If Bramble doesn't offer to save them, add them in Bramble yourself, for the website `probe.test`. Click Open login test page again and let Bramble fill them in.
+
+1. Click Open login test page. Type a made-up username and password and click Sign in.
+2. Bramble should offer to save them. It's still locked, so it'll ask for your vault password. If it doesn't offer, add the login in Bramble yourself, for the website `probe.test`.
+3. Click Open login test page again. Click the small round Bramble mark in the username box, then click the login.
 
 - Did Bramble offer to save?
 - Did it fill them in?
@@ -69,14 +91,21 @@ Click Send a test notification. If your Mac asks, allow it.
 **10. Encrypted lookups.**
 This changes a setting for your whole Mac, and you can undo it in step 12. If this Mac belongs to a school or an employer, skip it.
 
-Click Check lookups and note the answer. Click Save lookup settings file, then double-click the saved file. Go to System Settings > General > Device Management and approve "Calm Probe lookups". Wait a minute, then click Check lookups again. If it says "Couldn't check", wait another minute and try once more.
+1. Click Check lookups and note the answer.
+2. Click Save lookup settings file, then double-click the saved file.
+3. Go to System Settings > General > Device Management and approve "Calm Probe lookups".
+4. Wait a minute, then click Check lookups again. If it doesn't say "Encrypted", wait another minute and try once more.
 
 - What did it say before?
 - Did your Mac let you approve the file?
 - What did it say after?
 
 **11. Permissions after an update.**
-Click Open microphone test page, then Use the microphone, and allow it when your Mac asks. Quit Calm Probe. Download `CalmProbe-B.zip`, open it, and drag it to Applications, replacing version A. Open it, and use the microphone test page again.
+
+1. Click Open microphone test page, then Use the microphone, and allow it when your Mac asks.
+2. Quit Calm Probe. Download `CalmProbe-B.zip`, open it, and drag it to Applications, replacing version A.
+3. Open it. If your Mac blocks it, allow it as in step 1.
+4. Use the microphone test page again.
 
 - Did your Mac block version B as well?
 - Did it ask for the microphone again?
@@ -84,7 +113,8 @@ Click Open microphone test page, then Use the microphone, and allow it when your
 
 ## Clean up
 
-**12. Remove everything.**
+**12. Remove the test.**
 
 - If you don't want encrypted lookups, go to System Settings > General > Device Management, select Calm Probe lookups, and remove it.
-- Move CalmProbe from Applications to the Bin.
+- Move CalmProbe from Applications to the Bin, along with the lookup settings file you saved.
+- Your test vault stays in your Library folder, with nothing real in it. You can leave it there.

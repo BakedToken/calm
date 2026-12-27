@@ -21,6 +21,9 @@ jobs:
       SIGN_IDENTITY: Calm Probe test signing
     steps:
       - uses: actions/checkout@v7
+        with:
+          # This job can change the project, so the app it runs mustn't find the key to do that.
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
           name: bramble-safari
@@ -97,7 +100,28 @@ jobs:
           cat > build/notes.md <<'EOF'
           This is a test app, not the browser. Follow the [checklist](https://github.com/BakedToken/calm/blob/main/Probe/CHECKLIST.md), and use only made-up logins. It needs macOS 15.4 or later.
 
-          It includes Bramble's extension (GPL-3.0), built from [this version of its source](https://github.com/bramble-sh/bramble/tree/749e5f44c6f0c4fe9f42e049a30fafda294a5aa5).
+          Calm Probe is open source under [GPL-3.0](https://github.com/BakedToken/calm/blob/main/LICENSE), and its source is attached below. It uses code from [Nook](https://github.com/nook-browser/Nook) (GPL-3.0) and includes Bramble's extension (GPL-3.0), built from [this version of its source](https://github.com/bramble-sh/bramble/tree/749e5f44c6f0c4fe9f42e049a30fafda294a5aa5).
           EOF
           gh release create "probe-$GITHUB_RUN_NUMBER" build/CalmProbe-A.zip build/CalmProbe-B.zip \
             build/window.png build/bramble.png --draft --target "$GITHUB_SHA" --prerelease --title "Calm Probe (test only)" --notes-file build/notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CalmProbe-A
+          path: build/CalmProbe-A.zip
+          if-no-files-found: error
+
+  # Runs the download itself on Apple silicon. If no Mac was free, run this job again.
+  apple-silicon:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: CalmProbe-A
+      - run: ditto -x -k CalmProbe-A.zip .
+      - run: CalmProbe.app/Contents/MacOS/CalmProbe --smoke-test
