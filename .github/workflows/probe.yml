@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths: ["Probe/**", ".github/workflows/probe.yml", ".github/workflows/bramble.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Intel too: Calm supports it, and its queue is often shorter.
-        os: [macos-26-intel, macos-26, xcode-27]
+        # Apple silicon Macs are scarce, so they're used only when the run is started by hand.
+        os: ${{ fromJSON(github.event_name == 'push' && '["macos-26-intel"]' || '["macos-26-intel", "macos-26", "xcode-27"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
