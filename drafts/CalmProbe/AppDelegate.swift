@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let host = ExtensionHost(storeID: Self.storeID)
         let controller = ProbeWindowController(host: host)
         windowController = controller
+        controller.show(ChecksPanel(window: controller))
         controller.showWindow(nil)
         NSApp.activate()
         Task { await start(host, in: controller) }

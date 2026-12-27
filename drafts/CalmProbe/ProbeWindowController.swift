@@ -52,6 +52,16 @@ final class ProbeWindowController: NSWindowController {
         page.loadSimulatedRequest(URLRequest(url: url), responseHTML: html)
     }
 
+    func show(_ panel: NSView) {
+        panel.translatesAutoresizingMaskIntoConstraints = false
+        panelContainer.addSubview(panel)
+        NSLayoutConstraint.activate([
+            panel.topAnchor.constraint(equalTo: panelContainer.topAnchor),
+            panel.leadingAnchor.constraint(equalTo: panelContainer.leadingAnchor),
+            panel.trailingAnchor.constraint(equalTo: panelContainer.trailingAnchor),
+        ])
+    }
+
     func showBrambleFailure(_ error: any Error) {
         message.stringValue = "Bramble didn't load. \(error.localizedDescription)"
     }
@@ -134,6 +144,16 @@ final class ProbeWindowController: NSWindowController {
 }
 
 extension ProbeWindowController: WKUIDelegate, WKNavigationDelegate {
+    /// On the app's own microphone page only the Mac asks, because that's the question being tested.
+    /// Everywhere else the web engine asks too.
+    func webView(
+        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
+    ) {
+        decisionHandler(origin.host == TestPages.microphoneURL.host() ? .grant : .prompt)
+    }
+
     /// Links that ask for a new window open in the same page.
     func webView(
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
