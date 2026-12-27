@@ -10,8 +10,10 @@ mkdir -p "$3"
 app="$(cd "$3" && pwd)/CalmProbe.app"
 probe=$(cd "$(dirname "$0")/.." && pwd)
 
-swift build --package-path "$probe" -c release
-binaries=$(swift build --package-path "$probe" -c release --show-bin-path)
+# One app for both Apple silicon and Intel.
+options=(--package-path "$probe" -c release --arch arm64 --arch x86_64)
+swift build "${options[@]}"
+binaries=$(swift build "${options[@]}" --show-bin-path)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
