@@ -38,6 +38,9 @@ jobs:
           lipo -archs build/CalmProbe.app/Contents/MacOS/CalmProbe
           # Zipped, because artifacts lose the permission to run the app.
           ditto -c -k --keepParent build/CalmProbe.app build/CalmProbe.zip
+      - name: Open the app and check that it shows a website and Bramble
+        run: build/CalmProbe.app/Contents/MacOS/CalmProbe --smoke-test
+        timeout-minutes: 3
       - if: matrix.os == 'macos-26-intel'
         uses: actions/upload-artifact@v7
         with:

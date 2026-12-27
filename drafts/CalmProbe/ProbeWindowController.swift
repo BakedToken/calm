@@ -73,8 +73,6 @@ final class ProbeWindowController: NSWindowController {
     @objc private func goForward() { page.goForward() }
 
     @objc private func openTypedAddress() {
-        // This also runs when the field merely loses focus, so ignore an unchanged address.
-        guard addressField.stringValue != page.url?.absoluteString else { return }
         guard let url = AddressInput.url(from: addressField.stringValue) else {
             message.stringValue = "Type a web address, such as webauthn.io."
             return
@@ -109,6 +107,7 @@ final class ProbeWindowController: NSWindowController {
         addressField.placeholderString = "Web address"
         addressField.target = self
         addressField.action = #selector(openTypedAddress)
+        // Only Return opens the address, not clicking elsewhere.
         addressField.cell?.sendsActionOnEndEditing = false
         addressField.setContentHuggingPriority(.defaultLow, for: .horizontal)
 

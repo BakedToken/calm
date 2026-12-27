@@ -6,11 +6,11 @@ import UserNotifications
 /// One button for each thing to test, with its result underneath.
 @MainActor
 final class ChecksPanel: NSStackView, UNUserNotificationCenterDelegate {
-    private weak var window: ProbeWindowController?
+    private weak var probe: ProbeWindowController?
     private var actions: [() -> Void] = []
 
-    init(window: ProbeWindowController) {
-        self.window = window
+    init(probe: ProbeWindowController) {
+        self.probe = probe
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .leading
@@ -18,7 +18,7 @@ final class ChecksPanel: NSStackView, UNUserNotificationCenterDelegate {
         edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
 
         addCheck("Open passkey test site") { [weak self] _ in
-            self?.window?.open(URL(string: "https://webauthn.io")!)
+            self?.probe?.open(URL(string: "https://webauthn.io")!)
         }
         addCheck("Save lookup settings file") { [weak self] result in self?.saveLookupSettings(result) }
         addCheck("Check lookups") { result in
@@ -27,10 +27,10 @@ final class ChecksPanel: NSStackView, UNUserNotificationCenterDelegate {
         }
         addCheck("Send a test notification") { [weak self] result in self?.sendNotification(result) }
         addCheck("Open login test page") { [weak self] _ in
-            self?.window?.showPage(html: TestPages.login, url: TestPages.loginURL)
+            self?.probe?.showPage(html: TestPages.login, url: TestPages.loginURL)
         }
         addCheck("Open microphone test page") { [weak self] _ in
-            self?.window?.showPage(html: TestPages.microphone, url: TestPages.microphoneURL)
+            self?.probe?.showPage(html: TestPages.microphone, url: TestPages.microphoneURL)
         }
         UNUserNotificationCenter.current().delegate = self
     }
@@ -89,8 +89,9 @@ final class ChecksPanel: NSStackView, UNUserNotificationCenterDelegate {
 
     /// Without this, the Mac hides notifications from the app that's in front.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
     }
 }

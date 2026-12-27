@@ -1,20 +1,11 @@
 import AppKit
 import ProbeKit
-import WebKit
 
 MainActor.assumeIsolated {
     let app = NSApplication.shared
+    let delegate = AppDelegate(isSmokeTest: CommandLine.arguments.contains("--smoke-test"))
+    app.delegate = delegate
     app.setActivationPolicy(.regular)
-
-    let page = WKWebView()
-    let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
-        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-    window.title = "Calm Probe"
-    window.contentView = page
-    window.center()
-    window.makeKeyAndOrderFront(nil)
-    if let url = AddressInput.url(from: "webauthn.io") { page.load(URLRequest(url: url)) }
-
-    app.run()
+    app.mainMenu = AppDelegate.makeMenu()
+    withExtendedLifetime(delegate) { app.run() }
 }
