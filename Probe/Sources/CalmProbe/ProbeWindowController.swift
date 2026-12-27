@@ -80,7 +80,7 @@ final class ProbeWindowController: NSWindowController {
         open(url)
     }
 
-    @objc private func openBramble() {
+    @objc func openBramble() {
         message.stringValue = ""
         Task {
             do {

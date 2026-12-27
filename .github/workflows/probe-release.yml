@@ -75,7 +75,18 @@ jobs:
       - name: Check that version A runs
         run: build/a/CalmProbe.app/Contents/MacOS/CalmProbe --smoke-test
 
-      - name: Publish the downloads
+      - name: Take pictures of version A
+        run: |
+          app=build/a/CalmProbe.app/Contents/MacOS/CalmProbe
+          "$app" & sleep 20
+          screencapture -x build/window.png
+          kill %1
+          "$app" --show-bramble & sleep 20
+          screencapture -x build/bramble.png
+          kill %2
+
+      # A draft, so it can be checked before anyone else sees it.
+      - name: Make a draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -87,4 +98,4 @@ jobs:
           It includes Bramble's extension (GPL-3.0), built from [this version of its source](https://github.com/bramble-sh/bramble/tree/749e5f44c6f0c4fe9f42e049a30fafda294a5aa5).
           EOF
           gh release create "probe-$GITHUB_RUN_NUMBER" build/CalmProbe-A.zip build/CalmProbe-B.zip \
-            --target "$GITHUB_SHA" --prerelease --title "Calm Probe (test only)" --notes-file build/notes.md
+            build/window.png build/bramble.png --draft --target "$GITHUB_SHA" --prerelease --title "Calm Probe (test only)" --notes-file build/notes.md

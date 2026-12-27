@@ -38,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         controller.open(URL(string: "https://webauthn.io")!)
+        if CommandLine.arguments.contains("--show-bramble") { controller.openBramble() }
         if isSmokeTest { await SmokeTest.run(host: host, page: controller.page) }
     }
 
