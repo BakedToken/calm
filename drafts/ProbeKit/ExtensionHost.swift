@@ -1,0 +1,229 @@
+import AppKit
+import WebKit
+
+/// Loads one web extension and answers what it asks the app for.
+///
+/// This is a test app, so it grants the extension everything it asks for. Calm itself will ask first.
+@MainActor
+public final class ExtensionHost: NSObject {
+    /// Bramble works out which browser it's in from the address of its own pages. This scheme means
+    /// Apple's engine. It treats any it doesn't know as Chrome.
+    public static let scheme = "safari-web-extension"
+    private static let identifier = "calm-bramble"
+    private static let registerScheme: Void =
+        WKWebExtension.MatchPattern.registerCustomURLScheme(scheme)
+
+    public let controller: WKWebExtensionController
+    public private(set) var context: WKWebExtensionContext?
+    public let window: ProbeWindowModel
+
+    /// Shows the popup of the extension's toolbar button.
+    public var showPopup: ((WKWebExtension.Action) -> Void)?
+
+    private let pageConfiguration: WKWebViewConfiguration
+    private var popupWindows: [ExtensionPopupWindow] = []
+
+    /// `storeID` names where the extension's data and website data are saved.
+    public init(storeID: UUID) {
+        _ = Self.registerScheme
+        let store = WKWebsiteDataStore(forIdentifier: storeID)
+        pageConfiguration = WKWebViewConfiguration()
+        pageConfiguration.websiteDataStore = store
+
+        // The controller keeps a copy of its configuration, so everything is set before it's made.
+        let configuration = WKWebExtensionController.Configuration(identifier: storeID)
+        configuration.defaultWebsiteDataStore = store
+        configuration.webViewConfiguration = pageConfiguration
+        controller = WKWebExtensionController(configuration: configuration)
+        window = ProbeWindowModel()
+        super.init()
+
+        controller.delegate = self
+        pageConfiguration.webExtensionController = controller
+        controller.didOpenWindow(window)
+        controller.didFocusWindow(window)
+    }
+
+    /// Loads the unpacked extension in `folder`.
+    public func load(from folder: URL) async throws {
+        let webExtension = try await WKWebExtension(resourceBaseURL: folder)
+        let context = WKWebExtensionContext(for: webExtension)
+        context.uniqueIdentifier = Self.identifier
+        context.baseURL = URL(string: "\(Self.scheme)://\(Self.identifier)/")!
+        context.isInspectable = true
+        for permission in webExtension.requestedPermissions {
+            context.setPermissionStatus(.grantedExplicitly, for: permission)
+        }
+        context.setPermissionStatus(
+            .grantedExplicitly, for: WKWebExtension.MatchPattern.allHostsAndSchemes())
+        try controller.load(context)
+        self.context = context
+    }
+
+    public func unload() throws {
+        guard let context else { return }
+        popupWindows.forEach { $0.window.close() }
+        try controller.unload(context)
+        self.context = nil
+    }
+
+    /// A web view for websites. The extension sees it as a new tab in `window`.
+    public func makePageWebView() -> WKWebView {
+        let webView = WKWebView(frame: .zero, configuration: pageConfiguration)
+        webView.isInspectable = true
+        let previous = window.activeTab
+        let tab = window.addTab(for: webView, controller: controller)
+        controller.didOpenTab(tab)
+        controller.didActivateTab(tab, previousActiveTab: previous)
+        return webView
+    }
+
+    /// A web view showing one of the extension's own pages, such as `options.html`. No other web
+    /// view can load them.
+    public func makeExtensionPageWebView(path: String) -> WKWebView {
+        guard let context, let configuration = context.webViewConfiguration,
+            let url = URL(string: path, relativeTo: context.baseURL)
+        else { preconditionFailure("Load the extension before opening its pages") }
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.isInspectable = true
+        webView.load(URLRequest(url: url.absoluteURL))
+        return webView
+    }
+
+    /// Opens one of the extension's own pages in a small window.
+    private func openPopupWindow(
+        _ url: URL, frame: CGRect, for context: WKWebExtensionContext
+    ) -> ExtensionPopupWindow? {
+        guard let configuration = context.webViewConfiguration else { return nil }
+        let popup = ExtensionPopupWindow(
+            url: url, frame: frame, configuration: configuration,
+            title: context.webExtension.displayName ?? "Extension", controller: controller
+        ) { [weak self] closed in
+            self?.popupWindows.removeAll { $0 === closed }
+        }
+        popupWindows.append(popup)
+        controller.didOpenWindow(popup)
+        controller.didOpenTab(popup.tab)
+        popup.show()
+        return popup
+    }
+
+    private func isOwnPage(_ url: URL, of context: WKWebExtensionContext) -> Bool {
+        url.scheme == context.baseURL.scheme && url.host() == context.baseURL.host()
+    }
+}
+
+// MARK: - What the extension asks for
+
+extension ExtensionHost: WKWebExtensionControllerDelegate {
+    public func webExtensionController(
+        _ controller: WKWebExtensionController, openWindowsFor extensionContext: WKWebExtensionContext
+    ) -> [any WKWebExtensionWindow] {
+        [window] + popupWindows
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController, focusedWindowFor extensionContext: WKWebExtensionContext
+    ) -> (any WKWebExtensionWindow)? {
+        popupWindows.first { $0.window.isKeyWindow } ?? window
+    }
+
+    /// Bramble uses this to ask for the vault password.
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        openNewWindowUsing configuration: WKWebExtension.WindowConfiguration,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping ((any WKWebExtensionWindow)?, (any Error)?) -> Void
+    ) {
+        guard let url = configuration.tabURLs.first else {
+            return completionHandler(nil, ProbeError("The extension asked for an empty window."))
+        }
+        guard isOwnPage(url, of: extensionContext) else {
+            window.activeTab?.webView.load(URLRequest(url: url))
+            return completionHandler(window, nil)
+        }
+        let popup = openPopupWindow(url, frame: configuration.frame, for: extensionContext)
+        completionHandler(popup, popup == nil ? ProbeError("The window couldn't be opened.") : nil)
+    }
+
+    /// Websites open in the page that's showing, because the app shows only one.
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        openNewTabUsing configuration: WKWebExtension.TabConfiguration,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping ((any WKWebExtensionTab)?, (any Error)?) -> Void
+    ) {
+        guard let url = configuration.url else {
+            return completionHandler(nil, ProbeError("The extension asked for an empty tab."))
+        }
+        if isOwnPage(url, of: extensionContext) {
+            let popup = openPopupWindow(url, frame: .null, for: extensionContext)
+            return completionHandler(
+                popup?.tab, popup == nil ? ProbeError("The page couldn't be opened.") : nil)
+        }
+        guard let tab = window.activeTab else {
+            return completionHandler(nil, ProbeError("There's no page to open it in."))
+        }
+        tab.webView.load(URLRequest(url: url))
+        completionHandler(tab, nil)
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        openOptionsPageFor extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping ((any Error)?) -> Void
+    ) {
+        guard let url = extensionContext.optionsPageURL,
+            openPopupWindow(url, frame: .null, for: extensionContext) != nil
+        else { return completionHandler(ProbeError("The settings page couldn't be opened.")) }
+        completionHandler(nil)
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        presentActionPopup action: WKWebExtension.Action,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping ((any Error)?) -> Void
+    ) {
+        guard let showPopup else {
+            return completionHandler(ProbeError("There's nowhere to show the popup."))
+        }
+        showPopup(action)
+        completionHandler(nil)
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        promptForPermissions permissions: Set<WKWebExtension.Permission>,
+        in tab: (any WKWebExtensionTab)?,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping (Set<WKWebExtension.Permission>, Date?) -> Void
+    ) {
+        completionHandler(permissions, nil)
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        promptForPermissionToAccess urls: Set<URL>,
+        in tab: (any WKWebExtensionTab)?,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping (Set<URL>, Date?) -> Void
+    ) {
+        completionHandler(urls, nil)
+    }
+
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        promptForPermissionMatchPatterns matchPatterns: Set<WKWebExtension.MatchPattern>,
+        in tab: (any WKWebExtensionTab)?,
+        for extensionContext: WKWebExtensionContext,
+        completionHandler: @escaping (Set<WKWebExtension.MatchPattern>, Date?) -> Void
+    ) {
+        completionHandler(matchPatterns, nil)
+    }
+}
+
+struct ProbeError: LocalizedError {
+    let errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}

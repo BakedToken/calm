@@ -1,0 +1,89 @@
+name: Probe release
+
+# Makes the two test downloads. Started by hand.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  bramble:
+    uses: ./.github/workflows/bramble.yml
+
+  release:
+    needs: bramble
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SIGN_IDENTITY: Calm Probe test signing
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bramble-safari
+          path: Probe/Extensions/Bramble
+
+      # Both versions are signed with the same certificate, which is how a Mac knows that B is an
+      # update of A. It's made here, used once and thrown away with this machine.
+      - name: Make a temporary signing certificate
+        run: |
+          work=$(mktemp -d)
+          password=$(uuidgen)
+          keychain="$RUNNER_TEMP/probe-signing.keychain-db"
+          cat > "$work/certificate.conf" <<EOF
+          [req]
+          distinguished_name = name
+          x509_extensions = signing
+          prompt = no
+          [name]
+          CN = $SIGN_IDENTITY
+          [signing]
+          basicConstraints = critical, CA:false
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          EOF
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -config "$work/certificate.conf" -keyout "$work/key.pem" -out "$work/certificate.pem"
+          /usr/bin/openssl pkcs12 -export -name "$SIGN_IDENTITY" -passout "pass:$password" \
+            -inkey "$work/key.pem" -in "$work/certificate.pem" -out "$work/identity.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$work/identity.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm -rf "$work"
+
+      - name: Build both versions
+        run: |
+          Probe/scripts/make-app.sh 0.1 1 build/a
+          Probe/scripts/make-app.sh 0.2 2 build/b
+
+      - name: Check that both have the same identity
+        run: |
+          for version in a b; do
+            codesign --verify --strict "build/$version/CalmProbe.app"
+            codesign -d -r- "build/$version/CalmProbe.app" 2>/dev/null > "build/$version.txt"
+            cat "build/$version.txt"
+          done
+          grep -q 'certificate' build/a.txt
+          cmp build/a.txt build/b.txt
+
+      - name: Check that version A runs
+        run: build/a/CalmProbe.app/Contents/MacOS/CalmProbe --smoke-test
+
+      - name: Publish the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent build/a/CalmProbe.app build/CalmProbe-A.zip
+          ditto -c -k --keepParent build/b/CalmProbe.app build/CalmProbe-B.zip
+          cat > build/notes.md <<'EOF'
+          This is a test app, not the browser. Follow the [checklist](https://github.com/BakedToken/calm/blob/main/Probe/CHECKLIST.md), and use only made-up logins. It's for Apple silicon Macs with macOS 15.4 or later.
+
+          It includes Bramble's extension (GPL-3.0), built from [this version of its source](https://github.com/bramble-sh/bramble/tree/749e5f44c6f0c4fe9f42e049a30fafda294a5aa5).
+          EOF
+          gh release create "probe-$GITHUB_RUN_NUMBER" build/CalmProbe-A.zip build/CalmProbe-B.zip \
+            --target "$GITHUB_SHA" --prerelease --title "Calm Probe (test only)" --notes-file build/notes.md
