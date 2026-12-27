@@ -3,13 +3,17 @@ name: Probe
 on:
   push:
     branches: [main]
-    paths: ["Probe/**", ".github/workflows/probe.yml"]
+    paths: ["Probe/**", ".github/workflows/probe.yml", ".github/workflows/bramble.yml"]
 
 permissions:
   contents: read
 
 jobs:
+  bramble:
+    uses: ./.github/workflows/bramble.yml
+
   mac:
+    needs: bramble
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +23,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: bramble-safari
+          path: Probe/Extensions/Bramble
       - name: Test
         run: swift test --package-path Probe
       - name: Build the app
@@ -26,6 +34,7 @@ jobs:
       - name: Check the app
         run: |
           codesign --verify --strict build/CalmProbe.app
+          test -f build/CalmProbe.app/Contents/Resources/Bramble/manifest.json
           lipo -archs build/CalmProbe.app/Contents/MacOS/CalmProbe
           # Zipped, because artifacts lose the permission to run the app.
           ditto -c -k --keepParent build/CalmProbe.app build/CalmProbe.zip
