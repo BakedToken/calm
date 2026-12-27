@@ -59,20 +59,25 @@ final class ExtensionHostTests: XCTestCase {
         XCTAssertEqual(after, true)
     }
 
-    /// The screen behind Bramble's button, where the vault is made and unlocked.
+    /// The screen where the vault is made and unlocked.
     func testBrambleScreenAppears() async throws {
         let host = try await loadedHost(recordsErrors: true)
         let popup = try await openExtensionPage("popup.html", in: host)
 
-        for _ in 0..<100 {
-            let text = try await popup.callAsyncJavaScript(
-                "return document.body.innerText.trim()", contentWorld: .page) as? String
-            if text?.isEmpty == false { return }
-            try await Task.sleep(for: .milliseconds(200))
-        }
-        let report = await ExtensionPageReport.make(for: popup)
-        let errors = host.context?.errors.map(\.localizedDescription) ?? []
-        XCTFail("Bramble's screen stayed empty for 20 seconds.\n\(report)\nExtension errors: \(errors)")
+        try await assertShowsText(popup)
+    }
+
+    func testButtonOpensBramble() async throws {
+        let host = try await loadedHost(recordsErrors: true)
+        _ = try await openPage(in: host)
+        var opened: WKWebExtension.Action?
+        host.showPopup = { opened = $0 }
+
+        try await host.openAction()
+        for _ in 0..<50 where opened == nil { try await Task.sleep(for: .milliseconds(200)) }
+
+        let popup = try XCTUnwrap(opened?.popupWebView, "The button didn't open anything in 10 seconds")
+        try await assertShowsText(popup)
     }
 
     func testStorageSurvivesReload() async throws {
@@ -116,6 +121,16 @@ final class ExtensionHostTests: XCTestCase {
         show(page)
         try await waitUntilLoaded(page, at: "safari-web-extension://")
         return page
+    }
+
+    private func assertShowsText(_ page: WKWebView) async throws {
+        for _ in 0..<100 {
+            let text = try await page.callAsyncJavaScript(
+                "return document.body.innerText.trim()", contentWorld: .page) as? String
+            if text?.isEmpty == false { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTFail("The page stayed empty for 20 seconds.\n\(await ExtensionPageReport.make(for: page))")
     }
 
     private func passkeysAvailable(in page: WKWebView) async throws -> Bool? {

@@ -62,6 +62,21 @@ public final class ExtensionHost: NSObject {
             .grantedExplicitly, for: WKWebExtension.MatchPattern.allHostsAndSchemes())
         try controller.load(context)
         self.context = context
+        try await startBackground()
+    }
+
+    /// Opens the popup of the extension's toolbar button.
+    public func openAction() async throws {
+        guard let context else { throw ProbeError("The extension isn't loaded.") }
+        try await startBackground()
+        context.performAction(for: window.activeTab)
+    }
+
+    /// The extension's background has to be running before any of its pages open. A page that asks it
+    /// something too early gets no answer, and Bramble's screen then stays empty.
+    private func startBackground() async throws {
+        guard let context, context.webExtension.hasBackgroundContent else { return }
+        try await context.loadBackgroundContent()
     }
 
     public func unload() throws {

@@ -81,11 +81,14 @@ final class ProbeWindowController: NSWindowController {
     }
 
     @objc private func openBramble() {
-        guard let context = host.context else {
-            message.stringValue = "Bramble isn't loaded."
-            return
+        message.stringValue = ""
+        Task {
+            do {
+                try await host.openAction()
+            } catch {
+                message.stringValue = "Bramble didn't open. \(error.localizedDescription)"
+            }
         }
-        context.performAction(for: host.window.activeTab)
     }
 
     private func showPopup(of action: WKWebExtension.Action) {
