@@ -78,12 +78,14 @@ jobs:
       - name: Take pictures of version A
         run: |
           app=build/a/CalmProbe.app/Contents/MacOS/CalmProbe
-          "$app" & sleep 20
+          "$app" & first=$!
+          sleep 20
           screencapture -x build/window.png
-          kill %1
-          "$app" --show-bramble & sleep 20
+          kill "$first"
+          "$app" --show-bramble & second=$!
+          sleep 20
           screencapture -x build/bramble.png
-          kill %2
+          kill "$second"
 
       # A draft, so it can be checked before anyone else sees it.
       - name: Make a draft release
