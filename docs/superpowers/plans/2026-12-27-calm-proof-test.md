@@ -23,7 +23,7 @@ This plan covers only the proof test, because its result decides whether the res
 
 ## Global Constraints
 
-- macOS 15.4 or later. Built with Xcode 27, on GitHub's `xcode-27` machine, which runs macOS 27. Every test also runs on `macos-26`, and both must pass. The probe is for Apple silicon only.
+- macOS 15.4 or later. Built with Xcode 27, on GitHub's `xcode-27` machine, which runs macOS 27. Every test also runs on `macos-26` and `macos-26-intel`, and all must pass. The probe is for Apple silicon only.
 - Public Apple features only, no private ones.
 - Licence: GPL-3.0. Code adapted from Nook keeps its GPL-3.0 notice and names Nook.
 - Bundle ID for the probe: `dev.calm.probe`. It's separate from Calm's final ID, which isn't chosen yet.
@@ -86,7 +86,7 @@ func testKeepsScheme() { XCTAssertEqual(AddressInput.url(from: "http://example.c
 func testRejectsWords() { XCTAssertNil(AddressInput.url(from: "two words")); XCTAssertNil(AddressInput.url(from: "")) }
 ```
 
-- [ ] **Step 2: Write `probe.yml`.** Runs on pushes to `main` that touch `Probe/**` or the workflow, with `permissions: contents: read`. Job `mac` runs on both `xcode-27` and `macos-26` (a matrix): checkout, `swift test --package-path Probe`, `Probe/scripts/make-app.sh 0.1 1 build`, and, on `xcode-27` only, upload `build` as an artifact.
+- [ ] **Step 2: Write `probe.yml`.** Runs on pushes to `main` that touch `Probe/**` or the workflow, with `permissions: contents: read`. Job `mac` runs on `xcode-27`, `macos-26` and `macos-26-intel` (a matrix): checkout, `swift test --package-path Probe`, `Probe/scripts/make-app.sh 0.1 1 build`, and, on `xcode-27` only, upload `build` as an artifact.
 - [ ] **Step 3: Push. Expected:** `mac` fails at `swift test` with "cannot find 'AddressInput' in scope".
 - [ ] **Step 4: Implement `AddressInput.url(from:)`.** Trim whitespace, return nil for empty text or text with inner spaces, and add `https://` when there's no `http` or `https` scheme.
 - [ ] **Step 5: Write `main.swift`, `Info.plist` and `make-app.sh`.**
