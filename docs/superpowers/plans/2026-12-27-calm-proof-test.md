@@ -284,3 +284,31 @@ func testLookupResults() {
 | Step 11, update permissions | The README warns that updates may ask again |
 
 - [ ] **Step 3: Record the outcomes in the design,** without details that identify the user, then write the browser core plan.
+
+---
+
+## How it went
+
+Finished on 28 December 2026. **Every check passed by hand, so Calm is being built.** Bramble on macOS 27 is the one thing not checked, because GitHub had no free Macs with it. It has to pass before the extensions are built.
+
+**Found and fixed on the way**
+- Bramble's screen stayed empty when it opened before its background had started.
+- macOS 26 stopped Bramble's background after 30 seconds, even while it waited for a click.
+- An unlocked Bramble used a passkey after one click. Touch ID now comes first, for passkeys, logins, cards and Bramble's own window.
+
+**Decisions made along the way, and what each costs**
+- Work went straight to `main`, as asked. Commits with failing tests show in the history.
+- Quick test rounds ran on an Intel Mac only, because Apple silicon Macs were rarely free. The Apple silicon check was done by hand instead.
+- The downloads were built with Xcode 26.6, not 27, for the same reason.
+- One app for both Apple silicon and Intel. The download is slightly bigger.
+- The test app allows pages without HTTPS and gives Bramble every permission. Calm won't.
+- Downloads are numbered drafts, checked before anyone else can see them. Old drafts have to be deleted by hand.
+- Fixes to wording, licence notices and workflows had no failing test first.
+- Touch ID is asked for even straight after typing the vault password. That's one extra touch after a restart.
+- Names and addresses can be filled in without Touch ID, because they aren't sign-ins. Someone at an unlocked Mac could do that.
+- Bramble is changed by a patch when it's built. The patch has to be redone when Bramble changes, unless its makers take it.
+- Smaller things the reviewer noticed and left alone: Bramble's keyboard shortcut and desktop link, pop-up messages from pages, recovery after a crash, ⌘W, focus after closing Bramble, and workflows that name actions by version tag.
+
+**Small problems left alone, because this app is thrown away**
+- If Bramble's background never started, its window would stay blank without a message. This was never seen.
+- The app reports that it opened Bramble's window even if there was none to show.

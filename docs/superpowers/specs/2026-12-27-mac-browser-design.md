@@ -2,7 +2,7 @@
 
 Date: 27 December 2026
 Status: approved on 27 December 2026
-Name: Calm (working name; must be final before the first download)
+Name: Calm (working name; the bundle ID leaves the name out, so the name can still change without losing anyone's data)
 
 Items marked **(my call)** were filled in by the designer, not asked for. Change any of them.
 
@@ -184,7 +184,7 @@ The user chose approach 1. After passkeys became a requirement, approach 4 was r
 - The vault locks whenever Calm quits.
 - Passkeys already saved in Apple Passwords don't work in Calm. For each site, the user creates a new one in Bramble, or uses Safari for that site.
 - When a site asks for a passkey and no password manager is set up, Calm explains this instead of letting the sign-in fail silently.
-- Apple Passwords may be offered from the Mac's right-click menu for passwords. This is tested early. If it doesn't work, it's copy and paste.
+- Apple Passwords can be opened from the Mac's right-click menu in a password box, under AutoFill.
 
 ### This site
 
@@ -276,7 +276,9 @@ Facts checked on 27 December 2026:
 - `globalPrivacyControlEnabled` and the public location permission method need macOS 27. On 15 and 26, DuckDuckGo's `gpc` script can set the page signal, but not the request header. Website notifications have no public method.
 - Data records are grouped by registrable domain, and session-only cookies aren't written to disk, so "stay signed in" must save and restore those itself.
 - Proof test, on the user's Mac: Bramble with passkeys, installing the DNS settings file (try `PayloadScope` set to System), notifications from an unregistered app, the right-click AutoFill menu for Apple Passwords in a `WKWebView`, and signing builds with a stable self-signed certificate so the Mac recognises updates.
-- Passed in the proof test: creating and using a passkey, using it after a restart, saving and filling a password, and Touch ID before a passkey or password is used. Still to check: macOS 27, notifications, encrypted lookups, Apple Passwords, and permissions after an update.
+- The proof test passed on 28 December 2026: creating and using a passkey, using it after a restart, saving and filling a password, and Touch ID before a passkey or password is used. So did the smaller checks: a cancelled passkey gives the site a clear error, notifications appear, the settings file for encrypted lookups can be installed and works, and Apple Passwords opens from the right-click menu.
+- An update signed with the same certificate keeps its data and its microphone permission. So every release of Calm needs the same certificate, kept as a secret on GitHub.
+- Not checked yet: Bramble on macOS 27, because GitHub had no free Macs with it. It has to pass before the extensions are built. The rest of the browser doesn't depend on it.
 - For "nothing until you click", Bramble's closest setting is "When you click a login field: Open on focus". It also opens when a page moves the cursor by itself, so it needs a small change. Its launch-and-fill has to be switched off too.
 - Learned from the proof test on 28 December 2026, all needed in Calm:
   - Start the extension's background before opening any of its pages, or Bramble's screen stays empty.
@@ -285,7 +287,7 @@ Facts checked on 27 December 2026:
   - Touch ID takes the focus from the page, and Bramble drops a fill when that happens. The same patch makes it wait.
   - The extension's session storage, where Bramble keeps its unlock key, is never written to disk and is empty after a restart.
   - `runtime.sendNativeMessage` reaches the app through the extension controller's delegate, with no extra helper app.
-- Fix the app's name and bundle ID before the first download. Changing the ID later loses saved data.
+- Fix the bundle ID before the first download, because changing it later loses saved data. It's `io.github.bakedtoken.browser`. **(my call: it doesn't contain the name, so that can still change)**
 - Safari's fraud warning is `isFraudulentWebsiteWarningEnabled`, on by default.
 - This was designed on Linux, so nothing can be compiled there. The GitHub Mac build has to be the first thing working.
 
