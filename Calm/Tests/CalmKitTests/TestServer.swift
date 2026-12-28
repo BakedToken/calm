@@ -27,7 +27,8 @@ final class TestServer: @unchecked Sendable {
     }
 
     private func listen() async throws {
-        listener.newConnectionHandler = { [weak self] in self?.answer($0) }
+        // Holds the server strongly, so it goes on answering after a test lets go of it.
+        listener.newConnectionHandler = { self.answer($0) }
         try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, any Error>) in
             listener.stateUpdateHandler = { [listener] state in
                 switch state {
