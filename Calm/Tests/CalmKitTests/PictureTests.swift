@@ -50,15 +50,26 @@ final class PictureTests: XCTestCase {
             window.tabs.open(nil, inBackground: true).title = "Tab \(number): a page with a very long title that has to be cut short"
         }
         try await take("thirty-tabs", window)
+        for (name, section) in [("settings", SettingsSection.general), ("settings-about", .about)] {
+            let settings = SettingsWindow(browser: browser, section: section)
+            settings.showWindow(nil)
+            settings.window?.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .seconds(2))
+            try shoot(name, ["-o", "-l", "\(settings.window?.windowNumber ?? 0)"])
+            settings.close()
+        }
     }
 
     /// The list under the address field is its own window, so it takes a picture of the screen.
     func take(_ name: String, _ window: BrowserWindowController, onScreen: Bool = false) async throws {
         window.window?.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .seconds(2))
+        try shoot(name, onScreen ? [] : ["-o", "-l", "\(window.window?.windowNumber ?? 0)"])
+    }
+
+    private func shoot(_ name: String, _ which: [String]) throws {
         let camera = Process()
         camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        let which = onScreen ? [] : ["-o", "-l", "\(window.window?.windowNumber ?? 0)"]
         camera.arguments = ["-x"] + which + ["\(folder)/\(name).png"]
         try camera.run()
         camera.waitUntilExit()
