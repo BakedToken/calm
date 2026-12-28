@@ -34,7 +34,7 @@ jobs:
         if: failure()
         run: |
           sleep 5
-          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+          for report in ~/Library/Logs/DiagnosticReports/{xctest,CalmProbe}*.ips; do
             [ -e "$report" ] || continue
             python3 - "$report" <<'EOF'
           import json, sys

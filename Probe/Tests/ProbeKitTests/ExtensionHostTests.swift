@@ -183,18 +183,19 @@ final class ExtensionHostTests: XCTestCase {
         let settings = try await openExtensionPage("options.html", in: host)
         let owner = Owner(says: false)
         host.confirmOwner = owner.confirm
-        var shown = 0
-        host.showPopup = { _ in shown += 1 }
+        var shown: [WKWebExtension.Action] = []
+        host.showPopup = { shown.append($0) }
 
         try await host.openAction()
-        try await waitUntil { shown == 1 }
+        try await waitUntil { shown.count == 1 }
         XCTAssertEqual(owner.asked, [], "A locked vault asks for its password instead")
+        shown.first?.closePopup()
 
         try await openTestVault(from: settings)
         try await host.openAction()
         try await waitUntil { owner.asked == ["open Bramble"] }
         try await Task.sleep(for: .seconds(1))
-        XCTAssertEqual(shown, 1, "Bramble stays closed after a no")
+        XCTAssertEqual(shown.count, 1, "Bramble stays closed after a no")
 
         let opened = try await settings.callAsyncJavaScript(
             """
@@ -206,7 +207,7 @@ final class ExtensionHostTests: XCTestCase {
 
         owner.answer = true
         try await host.openAction()
-        try await waitUntil { shown == 2 }
+        try await waitUntil { shown.count == 2 }
     }
 
     // MARK: - Helpers
@@ -256,7 +257,7 @@ final class ExtensionHostTests: XCTestCase {
             if (!owner?.ok) return 'owner: ' + JSON.stringify(owner);
             const saved = await send({type: 'AUTOFILL_SET_INDEX', payload: {owner: owner.data, entries: [{
                 type: 'login', id: 'login1', hostnames: ['probe.test'], name: 'Test',
-                username: 'someone', password: 'made-up'}]}});
+                username: 'someone', password: 'made-up', customFields: []}]}});
             return saved?.ok ? null : 'login: ' + JSON.stringify(saved);
             """, contentWorld: .page)
         XCTAssertNil(problem as? String)
