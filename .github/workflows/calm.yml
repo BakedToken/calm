@@ -1,0 +1,50 @@
+name: Calm
+
+on:
+  push:
+    branches: [main]
+    paths: ["Calm/**", ".github/workflows/calm.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple silicon Macs are scarce, so they're used only when the run is started by hand.
+        os: ${{ fromJSON(github.event_name == 'push' && '["macos-26-intel", "macos-15-intel"]' || '["macos-26-intel", "macos-15-intel", "macos-26", "xcode-27"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - if: matrix.os == 'macos-15-intel'
+        run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app" >> "$GITHUB_ENV"
+      - name: Test
+        run: swift test --package-path Calm
+        timeout-minutes: 15
+      - name: Show where it crashed
+        if: failure()
+        run: Calm/scripts/show-crashes.sh
+      - name: Build the app
+        run: Calm/scripts/make-app.sh 0.1 1 build
+      - name: Check the app
+        run: |
+          codesign --verify --strict build/Calm.app
+          lipo -archs build/Calm.app/Contents/MacOS/Calm
+      - name: Open the app and check that it shows a website
+        run: build/Calm.app/Contents/MacOS/Calm --smoke-test
+        timeout-minutes: 3
+      - name: Show where it crashed
+        if: failure()
+        run: Calm/scripts/show-crashes.sh
+      - name: Take a picture of the window
+        if: matrix.os == 'macos-26-intel'
+        run: |
+          build/Calm.app/Contents/MacOS/Calm & app=$!
+          sleep 15
+          screencapture -x build/window.png
+          kill "$app"
+          Calm/scripts/print-picture.sh build/window.png app
