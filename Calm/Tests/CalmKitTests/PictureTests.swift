@@ -27,6 +27,14 @@ final class PictureTests: XCTestCase {
         try await Support.wait { window.tabs.selected.title.hasPrefix("Green") }
 
         try await take("light", window)
+        browser.bookmarks.addFolder(named: "Food")
+        window.focusAddress(nil)
+        window.addressBar.text = "cal"
+        window.addressBar.onTyping("cal")
+        try await Task.sleep(for: .seconds(1))
+        try await take("suggestions", window, onScreen: true)
+        window.suggestions.hide()
+        window.addressBar.abandonEditing(in: window.window)
         NSApplication.shared.appearance = NSAppearance(named: .darkAqua)
         defer { NSApplication.shared.appearance = nil }
         try await take("dark", window)
@@ -40,12 +48,14 @@ final class PictureTests: XCTestCase {
         try await take("thirty-tabs", window)
     }
 
-    func take(_ name: String, _ window: BrowserWindowController) async throws {
+    /// The list under the address field is its own window, so it takes a picture of the screen.
+    func take(_ name: String, _ window: BrowserWindowController, onScreen: Bool = false) async throws {
         window.window?.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .seconds(2))
         let camera = Process()
         camera.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        camera.arguments = ["-x", "-o", "-l", "\(window.window?.windowNumber ?? 0)", "\(folder)/\(name).png"]
+        let which = onScreen ? [] : ["-o", "-l", "\(window.window?.windowNumber ?? 0)"]
+        camera.arguments = ["-x"] + which + ["\(folder)/\(name).png"]
         try camera.run()
         camera.waitUntilExit()
     }
