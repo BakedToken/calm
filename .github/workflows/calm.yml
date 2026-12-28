@@ -64,6 +64,15 @@ jobs:
       - name: Show where it crashed
         if: failure()
         run: Calm/scripts/show-crashes.sh
+      - name: Take pictures of the windows
+        if: matrix.os == 'macos-26-intel'
+        run: |
+          mkdir -p build/pictures
+          CALM_PICTURES="$PWD/build/pictures" swift test --package-path Calm --filter PictureTests
+          for picture in build/pictures/*.png; do
+            Calm/scripts/print-picture.sh "$picture" "$(basename "$picture" .png)"
+          done
+        timeout-minutes: 8
       - name: Build the app
         run: Calm/scripts/make-app.sh 0.1 1 build
       - name: Check the app
