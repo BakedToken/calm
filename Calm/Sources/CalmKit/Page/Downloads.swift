@@ -66,6 +66,8 @@ final class Downloads: NSObject, WKDownloadDelegate {
         }
         while let first = name.first, ".- ".contains(first) { name.removeFirst() }
         if name.isEmpty { name = "Download" }
+        // The Mac writes "é" as a letter and an accent, which is longer. Measure the name as written.
+        name = name.decomposedStringWithCanonicalMapping
 
         var ending = (name as NSString).pathExtension
         var stem = (name as NSString).deletingPathExtension

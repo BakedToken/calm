@@ -174,7 +174,8 @@ final class BrowserTab: Identifiable {
 
     private func sync() {
         guard let webView else { return }
-        url = problem?.failedURL ?? webView.url
+        // WebKit has no address until a first page arrives. Keep the one that was asked for.
+        url = problem?.failedURL ?? webView.url ?? url
         let pageTitle = problem == nil ? webView.title : nil
         title = pageTitle.flatMap { $0.isEmpty ? nil : $0 } ?? url?.shownAddress ?? "New tab"
         isLoading = webView.isLoading

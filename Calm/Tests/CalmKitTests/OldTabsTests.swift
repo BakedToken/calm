@@ -113,7 +113,17 @@ final class OldTabsTests: XCTestCase {
             </script>
             """])
         let tab = background(server.url("/"))
-        try await Support.wait { tab.title.hasPrefix("Playing") || tab.title.hasPrefix("Blocked") }
+        do {
+            try await Support.wait { tab.title.hasPrefix("Playing") || tab.title.hasPrefix("Blocked") }
+        } catch {
+            let state = try? await tab.webView?.callAsyncJavaScript(
+                """
+                return [document.title, document.visibilityState, sound.paused, sound.readyState,
+                    sound.networkState, sound.error && sound.error.code].join(' ')
+                """, contentWorld: .page)
+            XCTFail("Sound page: \(String(describing: state))")
+            throw error
+        }
         XCTAssertEqual(tab.title, "Playing")
         var playing = false
         for _ in 0..<100 where !playing {
