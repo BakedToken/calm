@@ -177,6 +177,10 @@ The user chose approach 1. After passkeys became a requirement, approach 4 was r
 
 - Bramble's extension fills and saves passwords, and creates and uses passkeys.
 - **Touch ID comes first, every time.** Before a passkey is used or saved, before a saved login or card is filled in, and before Bramble's window opens while the vault is unlocked, the Mac asks for Touch ID. If Touch ID can't be used, it asks for the Mac's password. Cancelling means nothing is handed over. **(the user's requirement, added 28 December 2026)**
+- **Sign-in pages start empty, and nothing appears until you click.** Calm and Bramble never put anything in a sign-in box by themselves. Clicking the username, email or password box opens a small pop-up next to it, below or above, with the logins and passkeys saved for that site. Choosing one asks for Touch ID, and only then are the details entered. **(the user's requirement, added 28 December 2026)**
+  - A page that puts the cursor in the box by itself doesn't open the pop-up. Only a click does.
+  - Opening a website from inside Bramble doesn't fill in the login either.
+  - Some websites remember a username themselves and show it again. Calm erases that when it quits, except for sites marked "stay signed in". Until then, the website may still show it.
 - The vault locks whenever Calm quits.
 - Passkeys already saved in Apple Passwords don't work in Calm. For each site, the user creates a new one in Bramble, or uses Safari for that site.
 - When a site asks for a passkey and no password manager is set up, Calm explains this instead of letting the sign-in fail silently.
@@ -251,8 +255,9 @@ Checked by automatic tests on GitHub's Macs where possible, and by hand on the u
 7. With the site-name setting installed, lookups go to the chosen provider, encrypted.
 8. With Bramble added, a passkey can be created and used on webauthn.io and on one of the user's real accounts, and a password can be saved and filled.
 9. The user can download, open and use it without Xcode or any account.
-10. Once Focus is on, the switch can't be turned off until the session is over. When a break ends, listed sites lock by themselves and "Time to lock in again" appears.
-11. The browser runs on macOS 15 and 26, on Apple silicon and Intel.
+10. On a sign-in page with a saved login, the boxes stay empty and no pop-up shows until a box is clicked. Choosing a login fills it in only after Touch ID, and cancelling fills in nothing.
+11. Once Focus is on, the switch can't be turned off until the session is over. When a break ends, listed sites lock by themselves and "Time to lock in again" appears.
+12. The browser runs on macOS 15 and 26, on Apple silicon and Intel.
 
 ## Notes for the builder
 
@@ -271,6 +276,8 @@ Facts checked on 27 December 2026:
 - `globalPrivacyControlEnabled` and the public location permission method need macOS 27. On 15 and 26, DuckDuckGo's `gpc` script can set the page signal, but not the request header. Website notifications have no public method.
 - Data records are grouped by registrable domain, and session-only cookies aren't written to disk, so "stay signed in" must save and restore those itself.
 - Proof test, on the user's Mac: Bramble with passkeys, installing the DNS settings file (try `PayloadScope` set to System), notifications from an unregistered app, the right-click AutoFill menu for Apple Passwords in a `WKWebView`, and signing builds with a stable self-signed certificate so the Mac recognises updates.
+- Passed in the proof test: creating and using a passkey, using it after a restart, saving and filling a password, and Touch ID before a passkey or password is used. Still to check: macOS 27, notifications, encrypted lookups, Apple Passwords, and permissions after an update.
+- For "nothing until you click", Bramble's closest setting is "When you click a login field: Open on focus". It also opens when a page moves the cursor by itself, so it needs a small change. Its launch-and-fill has to be switched off too.
 - Learned from the proof test on 28 December 2026, all needed in Calm:
   - Start the extension's background before opening any of its pages, or Bramble's screen stays empty.
   - Keep the background awake. macOS 26 stops it about 30 seconds after its last event, even while a passkey card waits.
