@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths: ["Calm/**", ".github/workflows/calm.yml"]
   workflow_dispatch:
+    inputs:
+      replay:
+        description: "Commits to test first, in order, each as red:SHA or green:SHA"
+      fixes:
+        description: "Later fixes to put on top of each green step, as commit SHAs"
 
 permissions:
   contents: read
@@ -15,13 +20,44 @@ jobs:
       fail-fast: false
       matrix:
         # Apple silicon Macs are scarce, so they're used only when the run is started by hand.
-        os: ${{ fromJSON(github.event_name == 'push' && '["macos-26-intel", "macos-15-intel"]' || '["macos-26-intel", "macos-15-intel", "macos-26", "xcode-27"]') }}
+        os: ${{ fromJSON((github.event_name == 'push' || inputs.replay != '') && '["macos-26-intel", "macos-15-intel"]' || '["macos-26-intel", "macos-15-intel", "macos-26", "xcode-27"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.replay != '' && 150 || 30 }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - if: matrix.os == 'macos-15-intel'
         run: echo "DEVELOPER_DIR=/Applications/Xcode_26.3.app" >> "$GITHUB_ENV"
+      # One Mac is hard to get, so it can watch every step of a plan: tests failing, then passing.
+      - name: Watch each step's tests fail and then pass
+        if: inputs.replay != ''
+        env:
+          REPLAY: ${{ inputs.replay }}
+          FIXES: ${{ inputs.fixes }}
+        timeout-minutes: 110
+        run: |
+          set +e
+          for step in $REPLAY; do
+            kind=${step%%:*}
+            sha=${step#*:}
+            git checkout -qf --detach "$sha" || exit 1
+            if [ "$kind" = green ]; then
+              for fix in $FIXES; do
+                git diff "$fix^" "$fix" -- Calm | git apply 2> /dev/null
+              done
+            fi
+            log="$RUNNER_TEMP/replay-$sha.log"
+            swift test --package-path Calm > "$log" 2>&1 & run=$!
+            (sleep 900; pkill -f CalmPackageTests; kill $run) > /dev/null 2>&1 & watch=$!
+            if wait $run; then result=passed; else result=failed; fi
+            pkill -P $watch
+            kill $watch 2> /dev/null
+            echo "REPLAY $kind $sha $result"
+            grep -E "error:|error :|Executed [0-9]+ test|Fatal error" "$log" | sed "s|$PWD/||g" | sort -u | tail -30
+          done
+          git checkout -qf --detach "$GITHUB_SHA"
       - name: Test
         run: swift test --package-path Calm
         timeout-minutes: 15
