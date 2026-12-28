@@ -22,6 +22,8 @@ final class Browser {
         didSet { if settings != oldValue { saveSettings() } }
     }
     var notice: Notice?
+    /// Newest last. Only in memory.
+    @ObservationIgnored var closedTabs: [ClosedTab] = []
 
     @ObservationIgnored private let settingsFile: SavedFile<Settings>
 
