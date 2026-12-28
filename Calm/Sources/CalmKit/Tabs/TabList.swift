@@ -11,6 +11,8 @@ final class TabList {
     /// Called when the last tab is closed.
     @ObservationIgnored var onEmpty: () -> Void = {}
     @ObservationIgnored let browser: Browser
+    /// Who answers what pages ask.
+    @ObservationIgnored weak var dialogs: (any PageDialogs)?
 
     init(browser: Browser) {
         self.browser = browser
@@ -50,6 +52,7 @@ final class TabList {
         } else if tab === selected {
             selected = tabs[min(index, tabs.count - 1)]
             selected.lastSeen = browser.now()
+            selected.shown()
         }
     }
 
@@ -58,6 +61,7 @@ final class TabList {
         selected.lastSeen = browser.now()
         selected = tab
         tab.lastSeen = browser.now()
+        tab.shown()
     }
 
     func selectNext() { step(1) }

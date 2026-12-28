@@ -1,10 +1,15 @@
 import AppKit
+import SwiftUI
 import WebKit
 
 /// Everything beside the sidebar: a message line when needed, and the page.
 @MainActor
 final class PageArea: NSViewController {
     var onCloseNotice: () -> Void = {}
+    var onRetry: () -> Void = {}
+    var onSearch: (String) -> Void = { _ in }
+    private var problemView: NSHostingView<ProblemView>?
+    private(set) var shownProblem: PageProblem?
     private(set) var shownPage: WKWebView?
 
     private let container = NSView()
@@ -65,6 +70,7 @@ final class PageArea: NSViewController {
         loadViewIfNeeded()
         setUp()
         let page = tab.webView
+        defer { showProblem(of: tab) }
         // Only on a change, so a video in full screen isn't pulled back.
         guard page !== shownPage else { return }
         shownPage?.removeFromSuperview()
@@ -73,6 +79,25 @@ final class PageArea: NSViewController {
         page.frame = container.bounds
         page.autoresizingMask = [.width, .height]
         container.addSubview(page)
+    }
+
+    private func showProblem(of tab: BrowserTab) {
+        shownPage?.isHidden = tab.problem != nil
+        guard tab.problem != shownProblem else { return }
+        shownProblem = tab.problem
+        problemView?.removeFromSuperview()
+        problemView = nil
+        guard let problem = tab.problem else { return }
+        let view = NSHostingView(
+            rootView: ProblemView(
+                problem: problem, search: tab.searchOffer,
+                retry: { [weak self] in self?.onRetry() },
+                searchFor: { [weak self] in self?.onSearch($0) }))
+        view.sizingOptions = []
+        view.frame = container.bounds
+        view.autoresizingMask = [.width, .height]
+        container.addSubview(view)
+        problemView = view
     }
 
     func show(_ notice: Notice?) {

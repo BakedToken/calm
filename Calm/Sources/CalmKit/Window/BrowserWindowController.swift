@@ -6,6 +6,7 @@ extension NSToolbarItem.Identifier {
     static let back = Self("back")
     static let forward = Self("forward")
     static let address = Self("address")
+    static let downloads = Self("downloads")
 }
 
 /// One browser window: a toolbar, a sidebar that can be hidden, and the page.
@@ -24,6 +25,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     private let forwardItem = NSToolbarItem(itemIdentifier: .forward)
     private var addressTab: UUID?
     private var isClosed = false
+    /// Sheets showing, by the tab that asked.
+    var sheets: [UUID: NSWindow] = [:]
+    private var downloadsPopover: NSPopover?
 
     init(browser: Browser) {
         self.browser = browser
@@ -60,6 +64,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         }
 
         tabs.onEmpty = { [weak self] in self?.close() }
+        tabs.dialogs = self
+        pageArea.onRetry = { [weak self] in self?.tabs.selected.reload() }
+        pageArea.onSearch = { [weak self] words in
+            guard let self else { return }
+            tabs.selected.typed = nil
+            tabs.selected.open(browser.settings.searchEngine.url(for: words))
+        }
         addressBar.onReturn = { [weak self] in self?.go(to: $0) }
         addressBar.onTyping = { [weak self] in self?.suggest($0) }
         addressBar.onArrow = { [weak self] in self?.suggestions.move($0) ?? false }
@@ -101,6 +112,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         pageArea.show(tab)
         pageArea.show(browser.notice)
         window?.title = tab.title
+        showDownloadsButton()
     }
 
     private func sidebarChanged() {
@@ -191,6 +203,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func showNextTab(_ sender: Any?) { tabs.selectNext() }
     @objc func showPreviousTab(_ sender: Any?) { tabs.selectPrevious() }
 
+    // MARK: Downloads
+
+    /// The button appears with the first download.
+    private func showDownloadsButton() {
+        guard !browser.downloads.items.isEmpty, let toolbar = window?.toolbar,
+            !toolbar.items.contains(where: { $0.itemIdentifier == .downloads })
+        else { return }
+        toolbar.insertItem(withItemIdentifier: .downloads, at: toolbar.items.count)
+    }
+
+    @objc private func showDownloads(_ sender: Any?) {
+        guard let item = window?.toolbar?.items.first(where: { $0.itemIdentifier == .downloads }) else { return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: DownloadsView(downloads: browser.downloads))
+        popover.show(relativeTo: item)
+        downloadsPopover = popover
+    }
+
     // MARK: Window
 
     func windowWillClose(_ notification: Notification) {
@@ -235,7 +266,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        toolbarDefaultItemIdentifiers(toolbar)
+        toolbarDefaultItemIdentifiers(toolbar) + [.downloads]
     }
 
     func toolbar(
@@ -252,6 +283,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             item.view = addressBar
             item.label = "Address"
             item.visibilityPriority = .high
+            return item
+        case .downloads:
+            let item = NSToolbarItem(itemIdentifier: .downloads)
+            style(item, symbol: "arrow.down.circle", label: "Downloads", action: #selector(showDownloads(_:)))
             return item
         default:
             return nil

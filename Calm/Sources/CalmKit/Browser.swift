@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import WebKit
@@ -18,6 +19,12 @@ final class Browser {
     /// why signing in to a site works in every tab.
     let dataStore = WKWebsiteDataStore.nonPersistent()
     let bookmarks: Bookmarks
+    let downloads = Downloads()
+    /// The app that would open an address Calm can't, and the way to hand it over. Tests replace these.
+    @ObservationIgnored var appName: (URL) -> String? = { url in
+        NSWorkspace.shared.urlForApplication(toOpen: url).map { FileManager.default.displayName(atPath: $0.path) }
+    }
+    @ObservationIgnored var openElsewhere: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var settings: Settings {
         didSet { if settings != oldValue { saveSettings() } }
     }

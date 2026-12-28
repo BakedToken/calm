@@ -30,7 +30,12 @@ final class BrowserTab: Identifiable {
     /// What was typed to get to the address, so a search can be offered if it isn't found.
     @ObservationIgnored var typed: String?
     @ObservationIgnored let browser: Browser
-    @ObservationIgnored private var delegate: PageDelegate?
+    @ObservationIgnored private(set) var delegate: PageDelegate?
+    @ObservationIgnored private var waitingToBeShown: [CheckedContinuation<Bool, Never>] = []
+    @ObservationIgnored private var isClosed = false
+    var problem: PageProblem? {
+        didSet { if problem != oldValue { sync() } }
+    }
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     /// The address of the page on screen, as opposed to one still being fetched.
     @ObservationIgnored private var committedURL: URL?
@@ -42,6 +47,7 @@ final class BrowserTab: Identifiable {
 
     func open(_ url: URL) {
         let page = makePage()
+        problem = nil
         self.url = url
         if url.isFileURL {
             page.loadFileURL(url, allowingReadAccessTo: url)
@@ -61,10 +67,50 @@ final class BrowserTab: Identifiable {
         }
     }
 
-    func goBack() { webView?.goBack() }
+    func goBack() {
+        if isOverAPage {
+            problem = nil
+        } else {
+            webView?.goBack()
+        }
+    }
     func goForward() { webView?.goForward() }
-    func reload() { webView?.reload() }
+    func reload() {
+        if let failed = problem?.failedURL {
+            open(failed)
+        } else {
+            problem = nil
+            webView?.reload()
+        }
+    }
     func stop() { webView?.stopLoading() }
+
+    /// The words to offer a search for, when a typed address led nowhere.
+    var searchOffer: String? {
+        guard problem?.offersSearch == true, let typed, case .address(let url) = AddressInput(typed),
+            url.host() == problem?.failedURL?.host()
+        else { return nil }
+        return typed
+    }
+
+    /// A page that failed to arrive leaves the one before it underneath.
+    private var isOverAPage: Bool {
+        guard let failed = problem?.failedURL, let page = webView?.backForwardList.currentItem?.url else { return false }
+        return failed != page
+    }
+
+    /// A tab in the background asks nothing until it's looked at. False if it closed first.
+    func waitUntilShown() async -> Bool {
+        guard !isClosed, let list else { return false }
+        if list.selected === self { return true }
+        return await withCheckedContinuation { waitingToBeShown.append($0) }
+    }
+
+    func shown() {
+        let waiting = waitingToBeShown
+        waitingToBeShown = []
+        waiting.forEach { $0.resume(returning: true) }
+    }
 
     /// The tab's web view, made when first needed. A window a page opens brings its own setup.
     @discardableResult
@@ -89,6 +135,11 @@ final class BrowserTab: Identifiable {
 
     /// Stops everything the page is doing, for a tab that's closing.
     func discard() {
+        isClosed = true
+        let waiting = waitingToBeShown
+        waitingToBeShown = []
+        waiting.forEach { $0.resume(returning: false) }
+        delegate?.closed()
         observations = []
         webView?.pauseAllMediaPlayback(completionHandler: nil)
         webView?.stopLoading()
@@ -117,13 +168,14 @@ final class BrowserTab: Identifiable {
 
     private func sync() {
         guard let webView else { return }
-        url = webView.url
-        title = webView.title.flatMap { $0.isEmpty ? nil : $0 } ?? url?.shownAddress ?? "New tab"
+        url = problem?.failedURL ?? webView.url
+        let pageTitle = problem == nil ? webView.title : nil
+        title = pageTitle.flatMap { $0.isEmpty ? nil : $0 } ?? url?.shownAddress ?? "New tab"
         isLoading = webView.isLoading
         progress = webView.estimatedProgress
-        canGoBack = webView.canGoBack
+        canGoBack = webView.canGoBack || isOverAPage
         canGoForward = webView.canGoForward
-        connection = currentConnection(webView)
+        connection = problem == nil ? currentConnection(webView) : .none
     }
 
     /// Nothing is claimed about a site until its page has arrived.
