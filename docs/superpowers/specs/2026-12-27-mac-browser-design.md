@@ -176,6 +176,8 @@ The user chose approach 1. After passkeys became a requirement, approach 4 was r
 ### Passwords and passkeys
 
 - Bramble's extension fills and saves passwords, and creates and uses passkeys.
+- **Touch ID comes first, every time.** Before a passkey is used or saved, before a saved login or card is filled in, and before Bramble's window opens while the vault is unlocked, the Mac asks for Touch ID. If Touch ID can't be used, it asks for the Mac's password. Cancelling means nothing is handed over. **(the user's requirement, added 28 December 2026)**
+- The vault locks whenever Calm quits.
 - Passkeys already saved in Apple Passwords don't work in Calm. For each site, the user creates a new one in Bramble, or uses Safari for that site.
 - When a site asks for a passkey and no password manager is set up, Calm explains this instead of letting the sign-in fail silently.
 - Apple Passwords may be offered from the Mac's right-click menu for passwords. This is tested early. If it doesn't work, it's copy and paste.
@@ -269,6 +271,13 @@ Facts checked on 27 December 2026:
 - `globalPrivacyControlEnabled` and the public location permission method need macOS 27. On 15 and 26, DuckDuckGo's `gpc` script can set the page signal, but not the request header. Website notifications have no public method.
 - Data records are grouped by registrable domain, and session-only cookies aren't written to disk, so "stay signed in" must save and restore those itself.
 - Proof test, on the user's Mac: Bramble with passkeys, installing the DNS settings file (try `PayloadScope` set to System), notifications from an unregistered app, the right-click AutoFill menu for Apple Passwords in a `WKWebView`, and signing builds with a stable self-signed certificate so the Mac recognises updates.
+- Learned from the proof test on 28 December 2026, all needed in Calm:
+  - Start the extension's background before opening any of its pages, or Bramble's screen stays empty.
+  - Keep the background awake. macOS 26 stops it about 30 seconds after its last event, even while a passkey card waits.
+  - An unlocked Bramble hands over a passkey after one click unless the site insists on more, so Touch ID needs a change in Bramble (`Probe/patches/bramble-touch-id.patch`). Offer it to Bramble's makers. Until they take it, Calm has to include its own build.
+  - Touch ID takes the focus from the page, and Bramble drops a fill when that happens. The same patch makes it wait.
+  - The extension's session storage, where Bramble keeps its unlock key, is never written to disk and is empty after a restart.
+  - `runtime.sendNativeMessage` reaches the app through the extension controller's delegate, with no extra helper app.
 - Fix the app's name and bundle ID before the first download. Changing the ID later loses saved data.
 - Safari's fraud warning is `isFraudulentWebsiteWarningEnabled`, on by default.
 - This was designed on Linux, so nothing can be compiled there. The GitHub Mac build has to be the first thing working.

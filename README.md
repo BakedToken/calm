@@ -18,7 +18,7 @@ swift test --package-path Probe
 Probe/scripts/make-app.sh 0.1 1 build
 ```
 
-Calm Probe includes [Bramble](https://github.com/bramble-sh/bramble)'s extension and code adapted from [Nook](https://github.com/nook-browser/Nook), both GPL-3.0.
+Calm Probe includes [Bramble](https://github.com/bramble-sh/bramble)'s extension, [changed to ask for Touch ID](Probe/patches/bramble-touch-id.patch), and code adapted from [Nook](https://github.com/nook-browser/Nook), both GPL-3.0.
 
 - [The design](docs/superpowers/specs/2026-12-27-mac-browser-design.md): what Calm will do, and why
 - [The current plan](docs/superpowers/plans/2026-12-27-calm-proof-test.md): how the test app is being built
