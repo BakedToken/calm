@@ -118,12 +118,12 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     static let captureDecision = WKPermissionDecision.prompt
 
-    @objc(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:)
     func webView(
-        _ webView: WKWebView, captureFor origin: WKSecurityOrigin, frame: WKFrameInfo, type: WKMediaCaptureType,
-        decide: @escaping @MainActor (WKPermissionDecision) -> Void
+        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
     ) {
-        decide(Self.captureDecision)
+        decisionHandler(Self.captureDecision)
     }
 
     func webView(
