@@ -155,14 +155,12 @@ final class ExtensionHostTests: XCTestCase {
         let settings = try await openExtensionPage("options.html", in: host)
         try await openTestVault(from: settings)
 
-        NSApp.activate()
-        page.window?.makeKeyAndOrderFront(nil)
+        // Bramble fills only a page that has the focus.
         page.window?.makeFirstResponder(page)
-        try await Task.sleep(for: .seconds(1))
         let hasFocus = try await page.callAsyncJavaScript(
             "document.querySelector('[name=username]').focus(); return document.hasFocus()",
             contentWorld: .page)
-        try XCTSkipUnless(hasFocus as? Bool == true, "Bramble fills only a page that has the focus")
+        XCTAssertEqual(hasFocus as? Bool, true)
 
         try await pressFillShortcut(from: settings)
         try await waitUntil { owner.asked.count == 1 }
@@ -219,6 +217,11 @@ final class ExtensionHostTests: XCTestCase {
         let host = ExtensionHost(storeID: storeID, recordsErrors: recordsErrors)
         try await host.load(from: Self.brambleFolder())
         return host
+    }
+
+    /// The tests aren't the app in front, so their windows only say that they have the focus.
+    private final class FocusedWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
     }
 
     /// Stands in for the person at the Mac.
@@ -329,7 +332,7 @@ final class ExtensionHostTests: XCTestCase {
     }
 
     private func show(_ webView: WKWebView) {
-        let window = NSWindow(
+        let window = FocusedWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 400),
             styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

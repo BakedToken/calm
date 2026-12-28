@@ -30,6 +30,22 @@ jobs:
           path: Probe/Extensions/Bramble
       - name: Test
         run: swift test --package-path Probe
+      - name: Show where it crashed
+        if: failure()
+        run: |
+          sleep 5
+          for report in ~/Library/Logs/DiagnosticReports/*.ips; do
+            [ -e "$report" ] || continue
+            python3 - "$report" <<'EOF'
+          import json, sys
+          text = open(sys.argv[1]).read().split("\n", 1)
+          report = json.loads(text[1])
+          print(json.loads(text[0]).get("app_name"), report.get("exception"), report.get("asi"))
+          images = report.get("usedImages", [])
+          for frame in report["threads"][report.get("faultingThread", 0)]["frames"][:40]:
+              print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol"), frame.get("sourceFile", ""), frame.get("sourceLine", ""))
+          EOF
+          done
       - name: Build the app
         run: Probe/scripts/make-app.sh 0.1 1 build
       - name: Check the app
