@@ -159,12 +159,14 @@ final class ExtensionHostTests: XCTestCase {
         let settings = try await openExtensionPage("options.html", in: host)
         try await openTestVault(from: settings)
 
-        // Bramble fills only a page that has the focus.
+        // Bramble fills only a page that can be seen and has the focus.
         page.window?.makeFirstResponder(page)
-        let hasFocus = try await page.callAsyncJavaScript(
-            "document.querySelector('[name=username]').focus(); return document.hasFocus()",
-            contentWorld: .page)
-        XCTAssertEqual(hasFocus as? Bool, true)
+        let isInFront = try await page.callAsyncJavaScript(
+            """
+            document.querySelector('[name=username]').focus();
+            return document.hasFocus() && document.visibilityState === 'visible';
+            """, contentWorld: .page)
+        XCTAssertEqual(isInFront as? Bool, true)
 
         try await pressFillShortcut(from: settings)
         try await waitUntil { owner.asked.count == 1 }
@@ -225,9 +227,11 @@ final class ExtensionHostTests: XCTestCase {
         return host
     }
 
-    /// The tests aren't the app in front, so their windows only say that they have the focus.
+    /// The tests aren't the app in front and their windows cover each other, so each window only says
+    /// that it has the focus and can be seen.
     private final class FocusedWindow: NSWindow {
         override var isKeyWindow: Bool { true }
+        override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 
     /// Stands in for the person at the Mac.
