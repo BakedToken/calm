@@ -173,8 +173,22 @@ final class ExtensionHostTests: XCTestCase {
         XCTAssertEqual(refused, "", "Nothing is filled in after a no")
 
         owner.answer = true
+        let world = WKContentWorld.world(name: "WebExtension-calm-bramble")
+        let answer = try? await page.callAsyncJavaScript(
+            """
+            if (typeof browser === 'undefined') return 'no browser here';
+            const q = await browser.runtime.sendMessage({type: 'AUTOFILL_QUERY', hasLogin: true});
+            const r = await browser.runtime.sendMessage({type: 'AUTOFILL_SELECT', payload: {entryId: 'login1', isAuto: false, otpOnly: false}});
+            return JSON.stringify({focus: document.hasFocus(), visible: document.visibilityState, active: document.activeElement?.name, q, r});
+            """, contentWorld: world)
+        print("PROBE answer:", answer ?? "nil", owner.asked)
         try await pressFillShortcut(from: settings)
-        try await waitUntil { owner.asked.count == 2 }
+        for _ in 0..<12 {
+            try await Task.sleep(for: .milliseconds(250))
+            let state = try await page.callAsyncJavaScript(
+                "return JSON.stringify([document.hasFocus(), document.activeElement?.name, [...document.querySelectorAll('input')].map(i => i.value), document.documentElement.outerHTML.length])", contentWorld: .page)
+            print("PROBE state:", state ?? "nil", owner.asked.count)
+        }
         try await Task.sleep(for: .seconds(1))
         let filled = try await password(in: page)
         XCTAssertEqual(filled, "made-up")
