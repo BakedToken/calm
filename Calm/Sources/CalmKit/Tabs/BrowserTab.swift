@@ -23,6 +23,8 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     var connection = Connection.none
     var lastSeen: Date
+    /// Something was typed into the page. Never what.
+    @ObservationIgnored var hasTyping = false
 
     @ObservationIgnored weak var list: TabList?
     /// What was typed to get to the address, so a search can be offered if it isn't found.
@@ -97,8 +99,13 @@ final class BrowserTab: Identifiable {
         delegate = nil
     }
 
+    func isPlayingSound() async -> Bool {
+        await webView?.requestMediaPlaybackState() == .playing
+    }
+
     func committed(_ url: URL?) {
         committedURL = url
+        hasTyping = false
         sync()
     }
 

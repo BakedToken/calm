@@ -9,6 +9,7 @@ enum PageSetup {
         configuration.applicationNameForUserAgent = "Version/\(safariVersion) Safari/605.1.15"
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isElementFullscreenEnabled = true
+        TypingWatcher.install(in: configuration.userContentController)
         return configuration
     }
 

@@ -6,6 +6,8 @@ import WebKit
 public final class CalmApp: NSObject, NSApplicationDelegate {
     private let browser: Browser
     private let isSmokeTest: Bool
+    private var oldTabsTimer: Timer?
+    private var wakeWatch: (any NSObjectProtocol)?
 
     init(browser: Browser, isSmokeTest: Bool = false) {
         self.browser = browser
@@ -27,10 +29,31 @@ public final class CalmApp: NSObject, NSApplicationDelegate {
         // A link that started the app has already opened a window.
         if browser.windows.isEmpty { browser.openWindow() }
         NSApp.activate()
+        watchForOldTabs()
         if isSmokeTest, let window = browser.windows.first {
             window.tabs.selected.open(URL(string: "https://example.com")!)
             Task { await SmokeTest.run(window.tabs.selected) }
         }
+    }
+
+    /// Looks for old tabs every 5 minutes, when the Mac wakes and when Calm comes to the front.
+    private func watchForOldTabs() {
+        oldTabsTimer = Timer.scheduledTimer(withTimeInterval: 5 * 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closeOldTabs() }
+        }
+        wakeWatch = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closeOldTabs() }
+        }
+    }
+
+    private func closeOldTabs() {
+        Task { await OldTabs.close(in: browser) }
+    }
+
+    public func applicationDidBecomeActive(_ notification: Notification) {
+        closeOldTabs()
     }
 
     public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
