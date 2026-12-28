@@ -45,6 +45,9 @@ enum MainMenu {
             .separator(),
             item("Reopen Closed Tab", #selector(BrowserWindowController.reopenClosedTab(_:)), "t", [.command, .shift]),
         ])
+        add(to: bar, "Bookmarks", [
+            item("Add Bookmark", #selector(BrowserWindowController.addBookmark(_:)), "d")
+        ])
         let windows = add(to: bar, "Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),

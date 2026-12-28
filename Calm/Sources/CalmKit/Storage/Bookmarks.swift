@@ -125,6 +125,22 @@ final class Bookmarks {
         save()
     }
 
+    /// What happens when one line is dragged onto another: into a folder, or in front of a bookmark.
+    /// With no target it goes to the end of the list.
+    func drop(_ id: UUID, on target: UUID?) {
+        guard id != target else { return }
+        guard let target else { return move(id, toFolder: nil, at: items.count) }
+        if case .folder(let folder)? = items.first(where: { $0.id == target }), case .bookmark? = find(id) {
+            return move(id, toFolder: folder.id, at: folder.bookmarks.count)
+        }
+        for case .folder(let folder) in items where folder.bookmarks.contains(where: { $0.id == target }) {
+            let rest = folder.bookmarks.filter { $0.id != id }
+            return move(id, toFolder: folder.id, at: rest.firstIndex { $0.id == target } ?? rest.count)
+        }
+        let rest = items.filter { $0.id != id }
+        move(id, toFolder: nil, at: rest.firstIndex { $0.id == target } ?? rest.count)
+    }
+
     private func find(_ id: UUID) -> BookmarkItem? {
         items.first { $0.id == id } ?? all.first { $0.id == id }.map(BookmarkItem.bookmark)
     }

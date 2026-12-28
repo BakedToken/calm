@@ -7,6 +7,9 @@ final class AddressBar: NSView, NSTextFieldDelegate {
     var onTyping: (String) -> Void = { _ in }
     var onLeave: () -> Void = {}
     var onReloadOrStop: () -> Void = {}
+    /// An arrow key, -1 or 1. Returns false when there's no list to move in.
+    var onArrow: (Int) -> Bool = { _ in false }
+    var onEditingEnded: () -> Void = {}
 
     let field = AddressField()
     private let lock = NSImageView()
@@ -116,6 +119,7 @@ final class AddressBar: NSView, NSTextFieldDelegate {
 
     func controlTextDidEndEditing(_ notification: Notification) {
         field.stringValue = shown
+        onEditingEnded()
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -130,6 +134,10 @@ final class AddressBar: NSView, NSTextFieldDelegate {
             // With no page to go to, the field still has to be left.
             abandonEditing(in: window)
             return true
+        case #selector(NSResponder.moveDown(_:)):
+            return onArrow(1)
+        case #selector(NSResponder.moveUp(_:)):
+            return onArrow(-1)
         default:
             return false
         }

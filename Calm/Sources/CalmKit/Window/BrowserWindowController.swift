@@ -15,6 +15,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     let tabs: TabList
     let addressBar = AddressBar()
     let pageArea = PageArea()
+    let suggestions = SuggestionList()
 
     private let split = NSSplitViewController()
     private let sidebarItem: NSSplitViewItem
@@ -60,6 +61,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
         tabs.onEmpty = { [weak self] in self?.close() }
         addressBar.onReturn = { [weak self] in self?.go(to: $0) }
+        addressBar.onTyping = { [weak self] in self?.suggest($0) }
+        addressBar.onArrow = { [weak self] in self?.suggestions.move($0) ?? false }
+        addressBar.onEditingEnded = { [weak self] in self?.suggestions.hide() }
+        suggestions.onChoose = { [weak self] in self?.choose($0) }
         addressBar.onLeave = { [weak self] in self?.focusPage() }
         addressBar.onReloadOrStop = { [weak self] in self?.reloadOrStop() }
         pageArea.onCloseNotice = { [weak self] in self?.browser.notice = nil }
@@ -104,12 +109,51 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     // MARK: Actions
 
+    /// Return opens the highlighted suggestion, and otherwise exactly what was typed.
     private func go(to typed: String) {
-        tabs.go(to: typed)
-        refresh()
+        let chosen = suggestions.chosen
+        suggestions.hide()
+        if let chosen {
+            open(chosen)
+        } else {
+            tabs.go(to: typed)
+            refresh()
+        }
     }
 
-    private func focusPage() {
+    private func suggest(_ typed: String) {
+        let open = browser.windows.flatMap(\.tabs.tabs).compactMap { tab -> (id: UUID, title: String, url: URL)? in
+            guard tab !== tabs.selected, let url = tab.url else { return nil }
+            return (tab.id, tab.title, url)
+        }
+        suggestions.show(
+            Suggestions.matches(typed, tabs: open, bookmarks: browser.bookmarks.all), under: addressBar)
+    }
+
+    /// A click on a suggestion.
+    private func choose(_ suggestion: Suggestion) {
+        suggestions.hide()
+        addressBar.abandonEditing(in: window)
+        open(suggestion)
+        focusPage()
+    }
+
+    private func open(_ suggestion: Suggestion) {
+        switch suggestion.kind {
+        case .bookmark:
+            tabs.selected.open(suggestion.url)
+            refresh()
+        case .tab(let id):
+            for window in browser.windows {
+                guard let tab = window.tabs.tabs.first(where: { $0.id == id }) else { continue }
+                window.tabs.select(tab)
+                window.refresh()
+                window.window?.makeKeyAndOrderFront(nil)
+            }
+        }
+    }
+
+    func focusPage() {
         window?.makeFirstResponder(pageArea.shownPage)
     }
 
@@ -131,6 +175,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         tabs.open(nil)
         refresh()
         focusAddress(sender)
+    }
+
+    @objc func addBookmark(_ sender: Any?) {
+        let tab = tabs.selected
+        if let url = tab.url { browser.bookmarks.add(title: tab.title, url: url) }
     }
 
     @objc func closeTab(_ sender: Any?) { tabs.close(tabs.selected) }
