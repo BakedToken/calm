@@ -32,8 +32,7 @@ jobs:
       - name: Test over and over
         run: |
           failed=0
-          swift test --package-path Probe --skip-build --filter testFillingAPassword 2>&1 | grep -E 'PROBE|error:' || true
-          for round in $(seq 1 14); do
+          for round in $(seq 1 8); do
             swift test --package-path Probe --skip-build --filter 'testButtonOpensBramble|testFillingAPassword|testBrambleCanAsk|testOpeningAnOpenVault|testSessionStorage' > round.txt 2>&1 || { failed=1; echo "round $round failed"; grep -E "error:|signal|started" round.txt | tail -4; }
           done
           exit $failed

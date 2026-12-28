@@ -159,12 +159,14 @@ final class ExtensionHostTests: XCTestCase {
         let settings = try await openExtensionPage("options.html", in: host)
         try await openTestVault(from: settings)
 
-        // Bramble fills only a page that has the focus.
+        // Bramble fills only a page that can be seen and has the focus.
         page.window?.makeFirstResponder(page)
-        let hasFocus = try await page.callAsyncJavaScript(
-            "document.querySelector('[name=username]').focus(); return document.hasFocus()",
-            contentWorld: .page)
-        XCTAssertEqual(hasFocus as? Bool, true)
+        let isInFront = try await page.callAsyncJavaScript(
+            """
+            document.querySelector('[name=username]').focus();
+            return document.hasFocus() && document.visibilityState === 'visible';
+            """, contentWorld: .page)
+        XCTAssertEqual(isInFront as? Bool, true)
 
         try await pressFillShortcut(from: settings)
         try await waitUntil { owner.asked.count == 1 }
@@ -173,22 +175,8 @@ final class ExtensionHostTests: XCTestCase {
         XCTAssertEqual(refused, "", "Nothing is filled in after a no")
 
         owner.answer = true
-        let world = WKContentWorld.world(name: "WebExtension-calm-bramble")
-        let answer = try? await page.callAsyncJavaScript(
-            """
-            if (typeof browser === 'undefined') return 'no browser here';
-            const q = await browser.runtime.sendMessage({type: 'AUTOFILL_QUERY', hasLogin: true});
-            const r = await browser.runtime.sendMessage({type: 'AUTOFILL_SELECT', payload: {entryId: 'login1', isAuto: false, otpOnly: false}});
-            return JSON.stringify({focus: document.hasFocus(), visible: document.visibilityState, active: document.activeElement?.name, q, r});
-            """, contentWorld: world)
-        print("PROBE answer:", answer ?? "nil", owner.asked)
         try await pressFillShortcut(from: settings)
-        for _ in 0..<12 {
-            try await Task.sleep(for: .milliseconds(250))
-            let state = try await page.callAsyncJavaScript(
-                "return JSON.stringify([document.hasFocus(), document.activeElement?.name, [...document.querySelectorAll('input')].map(i => i.value), document.documentElement.outerHTML.length])", contentWorld: .page)
-            print("PROBE state:", state ?? "nil", owner.asked.count)
-        }
+        try await waitUntil { owner.asked.count == 2 }
         try await Task.sleep(for: .seconds(1))
         let filled = try await password(in: page)
         XCTAssertEqual(filled, "made-up")
@@ -239,9 +227,11 @@ final class ExtensionHostTests: XCTestCase {
         return host
     }
 
-    /// The tests aren't the app in front, so their windows only say that they have the focus.
+    /// The tests aren't the app in front and their windows cover each other, so each window only says
+    /// that it has the focus and can be seen.
     private final class FocusedWindow: NSWindow {
         override var isKeyWindow: Bool { true }
+        override var occlusionState: NSWindow.OcclusionState { .visible }
     }
 
     /// Stands in for the person at the Mac.
