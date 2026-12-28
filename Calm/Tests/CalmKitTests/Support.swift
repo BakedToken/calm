@@ -13,7 +13,7 @@ enum Support {
         return browser
     }
 
-    static func newFolder() -> URL {
+    nonisolated static func newFolder() -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "calm-tests-\(UUID().uuidString)")
         try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
