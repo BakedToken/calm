@@ -27,6 +27,8 @@ public final class ExtensionHost: NSObject {
     private let pageConfiguration: WKWebViewConfiguration
     private var popupWindows: [ExtensionPopupWindow] = []
     private var keepAwake: Task<Void, Never>?
+    /// Bramble says when this changes. It's locked whenever the app starts.
+    private var isVaultLocked = true
 
     /// `storeID` names where the extension's data and website data are saved. `recordsErrors` keeps
     /// each page's errors for `ExtensionPageReport`.
@@ -129,6 +131,12 @@ public final class ExtensionHost: NSObject {
         return webView
     }
 
+    /// An open vault shows everything in it, so Bramble's own screens need the owner too. A locked one
+    /// asks for its password.
+    private func mayShowBramble() async -> Bool {
+        isVaultLocked ? true : await confirmOwner("open Bramble")
+    }
+
     /// Opens one of the extension's own pages in a small window.
     private func openPopupWindow(
         _ url: URL, frame: CGRect, for context: WKWebExtensionContext
@@ -181,8 +189,11 @@ extension ExtensionHost: WKWebExtensionControllerDelegate {
             window.activeTab?.webView.load(URLRequest(url: url))
             return completionHandler(window, nil)
         }
-        let popup = openPopupWindow(url, frame: configuration.frame, for: extensionContext)
-        completionHandler(popup, popup == nil ? ProbeError("The window couldn't be opened.") : nil)
+        Task {
+            guard await mayShowBramble() else { return completionHandler(nil, ProbeError.notTheOwner) }
+            let popup = openPopupWindow(url, frame: configuration.frame, for: extensionContext)
+            completionHandler(popup, popup == nil ? ProbeError("The window couldn't be opened.") : nil)
+        }
     }
 
     /// Websites open in the page that's showing, because the app shows only one.
@@ -196,9 +207,13 @@ extension ExtensionHost: WKWebExtensionControllerDelegate {
             return completionHandler(nil, ProbeError("The extension asked for an empty tab."))
         }
         if isOwnPage(url, of: extensionContext) {
-            let popup = openPopupWindow(url, frame: .null, for: extensionContext)
-            return completionHandler(
-                popup?.tab, popup == nil ? ProbeError("The page couldn't be opened.") : nil)
+            Task {
+                guard await mayShowBramble() else { return completionHandler(nil, ProbeError.notTheOwner) }
+                let popup = openPopupWindow(url, frame: .null, for: extensionContext)
+                completionHandler(
+                    popup?.tab, popup == nil ? ProbeError("The page couldn't be opened.") : nil)
+            }
+            return
         }
         guard let tab = window.activeTab else {
             return completionHandler(nil, ProbeError("There's no page to open it in."))
@@ -212,10 +227,13 @@ extension ExtensionHost: WKWebExtensionControllerDelegate {
         openOptionsPageFor extensionContext: WKWebExtensionContext,
         completionHandler: @escaping ((any Error)?) -> Void
     ) {
-        guard let url = extensionContext.optionsPageURL,
-            openPopupWindow(url, frame: .null, for: extensionContext) != nil
-        else { return completionHandler(ProbeError("The settings page couldn't be opened.")) }
-        completionHandler(nil)
+        Task {
+            guard await mayShowBramble() else { return completionHandler(ProbeError.notTheOwner) }
+            guard let url = extensionContext.optionsPageURL,
+                openPopupWindow(url, frame: .null, for: extensionContext) != nil
+            else { return completionHandler(ProbeError("The settings page couldn't be opened.")) }
+            completionHandler(nil)
+        }
     }
 
     public func webExtensionController(
@@ -227,8 +245,33 @@ extension ExtensionHost: WKWebExtensionControllerDelegate {
         guard let showPopup else {
             return completionHandler(ProbeError("There's nowhere to show the popup."))
         }
-        showPopup(action)
-        completionHandler(nil)
+        Task {
+            guard await mayShowBramble() else {
+                action.closePopup()
+                return completionHandler(ProbeError.notTheOwner)
+            }
+            showPopup(action)
+            completionHandler(nil)
+        }
+    }
+
+    /// Bramble asks for the owner this way before it uses or saves a passkey, or fills in a login.
+    public func webExtensionController(
+        _ controller: WKWebExtensionController,
+        sendMessage message: Any,
+        toApplicationWithIdentifier applicationIdentifier: String?,
+        for extensionContext: WKWebExtensionContext,
+        replyHandler: @escaping (Any?, (any Error)?) -> Void
+    ) {
+        switch AppMessage(message) {
+        case .confirmOwner(let reason):
+            Task { replyHandler(["confirmed": await confirmOwner(reason)], nil) }
+        case .vault(let isLocked):
+            isVaultLocked = isLocked
+            replyHandler([String: Any](), nil)
+        case nil:
+            replyHandler(nil, ProbeError("The app doesn't know that message."))
+        }
     }
 
     public func webExtensionController(
@@ -263,6 +306,8 @@ extension ExtensionHost: WKWebExtensionControllerDelegate {
 }
 
 struct ProbeError: LocalizedError {
+    static let notTheOwner = ProbeError("Bramble stays closed until you confirm it's you.")
+
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
 }
