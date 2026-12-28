@@ -26,7 +26,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     private var addressTab: UUID?
     private var isClosed = false
     /// Sheets showing, by the tab that asked.
-    var sheets: [UUID: NSWindow] = [:]
+    var sheets: [UUID: [NSWindow]] = [:]
     private var downloadsPopover: NSPopover?
 
     init(browser: Browser) {

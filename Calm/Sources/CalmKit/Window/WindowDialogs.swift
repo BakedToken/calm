@@ -38,9 +38,9 @@ extension BrowserWindowController: PageDialogs {
         panel.allowsMultipleSelection = several
         panel.canChooseDirectories = folders
         panel.canChooseFiles = true
-        sheets[tab] = panel
+        sheets[tab, default: []].append(panel)
         let response = await panel.beginSheetModal(for: window)
-        sheets[tab] = nil
+        sheets[tab]?.removeAll { $0 === panel }
         return response == .OK ? panel.urls : nil
     }
 
@@ -54,7 +54,10 @@ extension BrowserWindowController: PageDialogs {
     }
 
     func dismiss(tab: UUID) {
-        if let sheet = sheets.removeValue(forKey: tab) { window?.endSheet(sheet, returnCode: .abort) }
+        // Those still waiting their turn go first, so none of them appears on the way.
+        for sheet in (sheets.removeValue(forKey: tab) ?? []).reversed() {
+            window?.endSheet(sheet, returnCode: .abort)
+        }
     }
 
     private func sheet(_ site: String, _ message: String, canStop: Bool) -> NSAlert {
@@ -70,9 +73,10 @@ extension BrowserWindowController: PageDialogs {
 
     private func present(_ alert: NSAlert, tab: UUID) async -> NSApplication.ModalResponse {
         guard let window else { return .abort }
-        sheets[tab] = alert.window
+        let sheet = alert.window
+        sheets[tab, default: []].append(sheet)
         let response = await alert.beginSheetModal(for: window)
-        sheets[tab] = nil
+        sheets[tab]?.removeAll { $0 === sheet }
         return response
     }
 }

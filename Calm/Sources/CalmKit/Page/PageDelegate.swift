@@ -9,11 +9,22 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var questions = 0
     private var stopped = false
     private var refusedOtherApp = false
+    private var isAskingOtherApp = false
+    /// When this page last opened a tab.
+    private var lastOpened = Date.distantPast
     /// Answers to give if the tab closes while a question is open.
     private var waiting: [UUID: () -> Void] = [:]
 
     init(tab: BrowserTab?) {
         self.tab = tab
+    }
+
+    /// The person went somewhere themselves, so what they stopped or refused no longer counts. A page
+    /// that reloads or moves on by itself doesn't get a fresh start.
+    func personNavigated() {
+        questions = 0
+        stopped = false
+        refusedOtherApp = false
     }
 
     // MARK: Going somewhere
@@ -31,10 +42,13 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url, let tab else { return .cancel }
-        let clicked = action.navigationType == .linkActivated
+        // WebKit reports button 0 for what nobody clicked, such as a script's own click.
+        let clicked = action.buttonNumber != 0
+        if clicked { personNavigated() }
         if Self.isForAnotherApp(url) {
             let site = action.sourceFrame.securityOrigin.host
-            Task { await openElsewhere(url, site: site, clicked: clicked) }
+            let onLink = clicked && action.navigationType == .linkActivated
+            Task { await openElsewhere(url, site: site, clicked: onLink) }
             return .cancel
         }
         // Calm runs no script from the address bar, and pages can't reach files on this Mac.
@@ -65,9 +79,12 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func openElsewhere(_ url: URL, site: String, clicked: Bool) async {
         if clicked { refusedOtherApp = false }
-        guard !stopped, !refusedOtherApp, let tab, let name = tab.browser.appName(url),
-            await tab.waitUntilShown(), let dialogs = tab.list?.dialogs
+        // One question at a time, however often the page asks.
+        guard !isAskingOtherApp, !stopped, !refusedOtherApp, let tab, let name = tab.browser.appName(url)
         else { return }
+        isAskingOtherApp = true
+        defer { isAskingOtherApp = false }
+        guard await tab.waitUntilShown(), let dialogs = tab.list?.dialogs else { return }
         let id = tab.id
         let yes = await answerUnlessClosed(false) {
             await dialogs.mayOpenOtherApp(name, from: site, tab: id)
@@ -83,9 +100,6 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        questions = 0
-        stopped = false
-        refusedOtherApp = false
         tab?.committed(webView.url)
     }
 
@@ -107,7 +121,10 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        tab?.list?.open(nil, configuration: configuration).webView
+        // One click, one tab: WebKit would let a single click open any number of them.
+        guard let tab, !stopped, tab.browser.now().timeIntervalSince(lastOpened) >= 1 else { return nil }
+        lastOpened = tab.browser.now()
+        return tab.list?.open(nil, configuration: configuration).webView
     }
 
     func webViewDidClose(_ webView: WKWebView) {

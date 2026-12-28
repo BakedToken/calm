@@ -47,6 +47,7 @@ final class BrowserTab: Identifiable {
 
     func open(_ url: URL) {
         let page = makePage()
+        delegate?.personNavigated()
         problem = nil
         self.url = url
         if url.isFileURL {
@@ -68,14 +69,19 @@ final class BrowserTab: Identifiable {
     }
 
     func goBack() {
+        delegate?.personNavigated()
         if isOverAPage {
             problem = nil
         } else {
             webView?.goBack()
         }
     }
-    func goForward() { webView?.goForward() }
+    func goForward() {
+        delegate?.personNavigated()
+        webView?.goForward()
+    }
     func reload() {
+        delegate?.personNavigated()
         if let failed = problem?.failedURL {
             open(failed)
         } else {

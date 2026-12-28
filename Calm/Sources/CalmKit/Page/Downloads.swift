@@ -50,8 +50,18 @@ final class Downloads: NSObject, WKDownloadDelegate {
 
     /// A name that stays inside the folder, doesn't hide the file and isn't taken.
     static func safeName(_ suggested: String, in folder: URL, taken: Set<String> = []) -> URL {
+        // Control characters, and the hidden marks that turn text around, have no place in a name.
+        let turning: Set<Unicode.Scalar> = [
+            "\u{061C}", "\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{202D}", "\u{202E}",
+            "\u{2066}", "\u{2067}", "\u{2068}", "\u{2069}",
+        ]
+        var scalars = String.UnicodeScalarView()
+        for scalar in suggested.unicodeScalars
+        where scalar.properties.generalCategory != .control && !turning.contains(scalar) {
+            scalars.append(scalar)
+        }
         var name = ""
-        for character in suggested where !character.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }) {
+        for character in String(scalars) {
             name.append("/:".contains(character) ? "-" : character)
         }
         while let first = name.first, ".- ".contains(first) { name.removeFirst() }
