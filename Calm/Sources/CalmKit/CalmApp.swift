@@ -6,7 +6,6 @@ import WebKit
 public final class CalmApp: NSObject, NSApplicationDelegate {
     private let browser: Browser
     private let isSmokeTest: Bool
-    private var window: NSWindow?
 
     init(browser: Browser, isSmokeTest: Bool = false) {
         self.browser = browser
@@ -20,30 +19,52 @@ public final class CalmApp: NSObject, NSApplicationDelegate {
             isSmokeTest: CommandLine.arguments.contains("--smoke-test"))
         app.delegate = delegate
         app.setActivationPolicy(.regular)
-
-        let menu = NSMenu()
-        let item = NSMenuItem()
-        item.submenu = NSMenu()
-        item.submenu?.addItem(withTitle: "Quit Calm", action: #selector(NSApplication.terminate), keyEquivalent: "q")
-        menu.addItem(item)
-        app.mainMenu = menu
-
+        app.mainMenu = MainMenu.make()
         withExtendedLifetime(delegate) { app.run() }
     }
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
-        let page = WKWebView(frame: .zero, configuration: PageSetup.configuration(for: browser))
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = page
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        self.window = window
+        // A link that started the app has already opened a window.
+        if browser.windows.isEmpty { browser.openWindow() }
         NSApp.activate()
+        if isSmokeTest, let window = browser.windows.first {
+            window.tabs.selected.open(URL(string: "https://example.com")!)
+            Task { await SmokeTest.run(window.tabs.selected) }
+        }
+    }
 
-        page.load(URLRequest(url: URL(string: "https://example.com")!))
-        if isSmokeTest { Task { await SmokeTest.run(page) } }
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if browser.windows.isEmpty { browser.openWindow() }
+        return true
+    }
+
+    /// Links clicked in other apps, when Calm is the default browser.
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where ["http", "https", "file"].contains(url.scheme) {
+            if let window = browser.frontWindow {
+                window.tabs.open(url)
+                window.refresh()
+                window.window?.makeKeyAndOrderFront(nil)
+            } else {
+                browser.openWindow(url)
+            }
+        }
+    }
+
+    @objc func newWindow(_ sender: Any?) {
+        browser.openWindow()
+    }
+
+    // These two are reached only when no window is open to answer them.
+    @objc func newTab(_ sender: Any?) {
+        browser.openWindow()
+    }
+
+    @objc func reopenClosedTab(_ sender: Any?) {
+        guard !browser.closedTabs.isEmpty else { return }
+        let window = browser.openWindow()
+        let blank = window.tabs.selected
+        browser.reopenTab(in: window.tabs)
+        window.tabs.close(blank)
     }
 }

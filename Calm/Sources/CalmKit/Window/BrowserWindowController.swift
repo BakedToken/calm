@@ -1,0 +1,211 @@
+import AppKit
+import SwiftUI
+import WebKit
+
+extension NSToolbarItem.Identifier {
+    static let back = Self("back")
+    static let forward = Self("forward")
+    static let address = Self("address")
+}
+
+/// One browser window: a toolbar, a sidebar that can be hidden, and the page.
+@MainActor
+final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate {
+    let browser: Browser
+    let tabs: TabList
+    let addressBar = AddressBar()
+    let pageArea = PageArea()
+
+    private let split = NSSplitViewController()
+    private let sidebarItem: NSSplitViewItem
+    private var sidebarWatch: NSKeyValueObservation?
+    private let backItem = NSToolbarItem(itemIdentifier: .back)
+    private let forwardItem = NSToolbarItem(itemIdentifier: .forward)
+    private var addressTab: UUID?
+    private var isClosed = false
+
+    init(browser: Browser) {
+        self.browser = browser
+        tabs = TabList(browser: browser)
+        let sidebar = NSHostingController(rootView: Sidebar(browser: browser, tabs: tabs))
+        sidebar.sizingOptions = []
+        sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
+        sidebarItem.minimumThickness = 180
+        sidebarItem.maximumThickness = 360
+        sidebarItem.canCollapse = true
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 750),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false)
+        super.init(window: window)
+
+        let content = NSSplitViewItem(viewController: pageArea)
+        content.minimumThickness = 420
+        split.addSplitViewItem(sidebarItem)
+        split.addSplitViewItem(content)
+        window.contentViewController = split
+        window.setContentSize(NSSize(width: 1100, height: 750))
+        window.minSize = NSSize(width: 640, height: 400)
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.titleVisibility = .hidden
+        window.delegate = self
+
+        setUpToolbar(window)
+        sidebarItem.isCollapsed = browser.settings.hidesSidebar
+        sidebarWatch = sidebarItem.observe(\.isCollapsed) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.sidebarChanged() }
+        }
+
+        tabs.onEmpty = { [weak self] in self?.close() }
+        addressBar.onReturn = { [weak self] in self?.go(to: $0) }
+        addressBar.onLeave = { [weak self] in self?.focusPage() }
+        addressBar.onReloadOrStop = { [weak self] in self?.reloadOrStop() }
+        pageArea.onCloseNotice = { [weak self] in self?.browser.notice = nil }
+        watch()
+    }
+
+    required init?(coder: NSCoder) { fatalError("Windows are made in code.") }
+
+    var sidebarIsHidden: Bool { sidebarItem.isCollapsed }
+
+    // MARK: Keeping what's on screen up to date
+
+    /// Refreshes, and again whenever something it read changes.
+    private func watch() {
+        guard !isClosed else { return }
+        withObservationTracking {
+            refresh()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.watch() }
+        }
+    }
+
+    func refresh() {
+        guard !isClosed, !tabs.tabs.isEmpty else { return }
+        let tab = tabs.selected
+        backItem.isEnabled = tab.canGoBack
+        forwardItem.isEnabled = tab.canGoForward
+        if addressTab != tab.id {
+            // What was half typed belongs to the tab being left.
+            if addressTab != nil { addressBar.abandonEditing(in: window) }
+            addressTab = tab.id
+        }
+        addressBar.show(url: tab.url, connection: tab.connection, isLoading: tab.isLoading, progress: tab.progress)
+        pageArea.show(tab)
+        pageArea.show(browser.notice)
+        window?.title = tab.title
+    }
+
+    private func sidebarChanged() {
+        browser.settings.hidesSidebar = sidebarItem.isCollapsed
+    }
+
+    // MARK: Actions
+
+    private func go(to typed: String) {
+        tabs.go(to: typed)
+        refresh()
+    }
+
+    private func focusPage() {
+        window?.makeFirstResponder(pageArea.shownPage)
+    }
+
+    private func reloadOrStop() {
+        tabs.selected.isLoading ? tabs.selected.stop() : tabs.selected.reload()
+    }
+
+    @objc func toggleSidebar(_ sender: Any?) {
+        let hide = !sidebarItem.isCollapsed
+        browser.settings.hidesSidebar = hide
+        sidebarItem.animator().isCollapsed = hide
+    }
+
+    @objc func focusAddress(_ sender: Any?) {
+        window?.makeFirstResponder(addressBar.field)
+    }
+
+    @objc func newTab(_ sender: Any?) {
+        tabs.open(nil)
+        refresh()
+        focusAddress(sender)
+    }
+
+    @objc func closeTab(_ sender: Any?) { tabs.close(tabs.selected) }
+    @objc func reopenClosedTab(_ sender: Any?) { browser.reopenTab(in: tabs) }
+    @objc func goBack(_ sender: Any?) { tabs.selected.goBack() }
+    @objc func goForward(_ sender: Any?) { tabs.selected.goForward() }
+    @objc func reloadPage(_ sender: Any?) { tabs.selected.reload() }
+    @objc func stopPage(_ sender: Any?) { tabs.selected.stop() }
+    @objc func showNextTab(_ sender: Any?) { tabs.selectNext() }
+    @objc func showPreviousTab(_ sender: Any?) { tabs.selectPrevious() }
+
+    // MARK: Window
+
+    func windowWillClose(_ notification: Notification) {
+        guard !isClosed else { return }
+        isClosed = true
+        sidebarWatch = nil
+        for tab in tabs.tabs {
+            browser.remember(tab)
+            tab.discard()
+        }
+        browser.windows.removeAll { $0 === self }
+        // The browser held the last reference; keep one until the window has finished closing.
+        DispatchQueue.main.async { _ = self }
+    }
+
+    // MARK: Toolbar
+
+    private func setUpToolbar(_ window: NSWindow) {
+        style(backItem, symbol: "chevron.left", label: "Back", action: #selector(goBack(_:)))
+        style(forwardItem, symbol: "chevron.right", label: "Forward", action: #selector(goForward(_:)))
+        let toolbar = NSToolbar(identifier: "browser")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        toolbar.centeredItemIdentifiers = [.address]
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+    }
+
+    private func style(_ item: NSToolbarItem, symbol: String, label: String, action: Selector) {
+        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+        item.label = label
+        item.toolTip = label
+        item.isBordered = true
+        item.target = self
+        item.action = action
+        item.autovalidates = false
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, .back, .forward, .flexibleSpace, .address, .flexibleSpace]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        switch identifier {
+        case .back:
+            return backItem
+        case .forward:
+            return forwardItem
+        case .address:
+            let item = NSToolbarItem(itemIdentifier: .address)
+            item.view = addressBar
+            item.label = "Address"
+            item.visibilityPriority = .high
+            return item
+        default:
+            return nil
+        }
+    }
+}
