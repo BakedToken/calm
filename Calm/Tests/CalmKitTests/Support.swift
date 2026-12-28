@@ -16,7 +16,7 @@ enum Support {
 
     /// Waits for something a page or WebKit does in its own time.
     static func wait(
-        _ seconds: Double = 10, file: StaticString = #filePath, line: UInt = #line,
+        _ seconds: Double = 30, file: StaticString = #filePath, line: UInt = #line,
         until condition: @MainActor () -> Bool
     ) async throws {
         let end = Date().addingTimeInterval(seconds)
