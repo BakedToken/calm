@@ -1,0 +1,578 @@
+Bramble asks the app who is at the Mac, with Touch ID or the Mac's password, before a passkey is
+used or saved and before a login or card is filled in.
+
+A change to Bramble 749e5f44c6f0c4fe9f42e049a30fafda294a5aa5 (GPL-3.0) made for Calm on
+28 December 2026. build-bramble.sh applies it. 13 of Bramble's own tests describe the rules this
+replaces, and fail with it: the ones about its "Confirm it's you" window and about a click being enough.
+
+diff --git a/clients/extension/src/background/autofill-index.ts b/clients/extension/src/background/autofill-index.ts
+index a6345b6..334205f 100644
+--- a/clients/extension/src/background/autofill-index.ts
++++ b/clients/extension/src/background/autofill-index.ts
+@@ -57,6 +57,7 @@ import {
+ 	spendLaunchGrant,
+ } from "./launch-fill";
+ import { sendToOffscreen } from "./offscreen-client";
++import { confirmOwner } from "./confirm-owner";
+ import { generateSuggestion } from "./password-gen";
+ import {
+ 	getAutofillDensity,
+@@ -1024,6 +1025,12 @@ async function autofillSelect(
+ 		// Do every authorization and plaintext operation synchronously after the last await.
+ 		if (!autofillSessionIsCurrent(generation)) return { ok: false, error: "unavailable" };
+ 		authorizeFill(message.payload.entryId, page.hostname, effectivePort(page));
++		// Changed for Calm, 28 December 2026: confirm it's them first, then check everything again.
++		if (currentIndex()?.get(message.payload.entryId)?.type !== "identity") {
++			if (!(await confirmOwner("fill", page.hostname))) return { ok: false, error: "unavailable" };
++			if (!autofillSessionIsCurrent(generation)) return { ok: false, error: "unavailable" };
++			authorizeFill(message.payload.entryId, page.hostname, effectivePort(page));
++		}
+ 		const entry = currentIndex()?.get(message.payload.entryId);
+ 		// A login whose own autofill is off is filled only when the user picks it.
+ 		if (shortcut && entry?.type === "login" && entry.autofillEnabled === false) {
+@@ -1196,6 +1203,8 @@ async function autofillLaunchClaim(
+ 		if (isFrame && !(await topFrameYields(tabId, message.payload))) {
+ 			return { ok: false, error: "unavailable" };
+ 		}
++		// Changed for Calm, 28 December 2026.
++		if (!(await confirmOwner("fill", page.hostname))) return { ok: false, error: "unavailable" };
+ 		// Every check below runs synchronously after the last await, so two claims can't both spend.
+ 		if (!autofillSessionIsCurrent(generation)) return { ok: false, error: "unavailable" };
+ 		const grant = launchGrantFor(sender, page);
+diff --git a/clients/extension/src/background/confirm-owner.test.ts b/clients/extension/src/background/confirm-owner.test.ts
+new file mode 100644
+index 0000000..4b2e4be
+--- /dev/null
++++ b/clients/extension/src/background/confirm-owner.test.ts
+@@ -0,0 +1,194 @@
++// Added for Calm, 28 December 2026 (https://github.com/BakedToken/calm).
++import type { Entry } from "@core/hooks/useVault";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import {
++	type BackgroundHarness,
++	extensionSender,
++	loadBackground,
++	pageSender,
++	setAutofillIndex,
++	TEST_VEK_KEY,
++} from "../test/test-harness";
++import { type CeremonyHost, runCreateCeremony, runGetCeremony } from "./webauthn-proxy";
++
++const LOGIN = {
++	type: "login",
++	id: "login1",
++	hostnames: ["example.com"],
++	name: "Example",
++	username: "me",
++	password: "secret",
++};
++const CARD = { type: "card", id: "card1", name: "Visa", number: "4111111111111234", cvv: "123" };
++
++/** The app's answers. Lock news is recorded, and needs none. */
++function app(answer: unknown | (() => Promise<unknown>)) {
++	return vi.fn(async (_id: string, message: { type: string }) => {
++		if (message.type !== "confirm-owner") return null;
++		return typeof answer === "function" ? answer() : answer;
++	});
++}
++
++async function unlocked(native: ReturnType<typeof app> | undefined): Promise<BackgroundHarness> {
++	const bg = await loadBackground({ sessionSeed: { [TEST_VEK_KEY]: "SEED" } });
++	(globalThis as any).chrome.runtime.sendNativeMessage = native;
++	await setAutofillIndex(bg, [LOGIN, CARD]);
++	return bg;
++}
++
++const pick = (bg: BackgroundHarness, entryId = "login1") =>
++	bg.send({ type: "AUTOFILL_SELECT", payload: { entryId } }, pageSender("example.com", 11));
++
++const questions = (native: ReturnType<typeof app>) =>
++	native.mock.calls.filter(([, m]) => m.type === "confirm-owner");
++
++afterEach(() => {
++	vi.unstubAllGlobals();
++	vi.useRealTimers();
++});
++
++describe("filling asks who is at the Mac", () => {
++	it("fills after a yes, naming the site it was asked for", async () => {
++		const native = app({ confirmed: true });
++		const { resp } = await pick(await unlocked(native));
++
++		expect(resp).toMatchObject({ ok: true, data: { payload: { password: "secret" } } });
++		expect(questions(native)).toEqual([
++			["app.calm", { type: "confirm-owner", action: "fill", site: "example.com" }],
++		]);
++	});
++
++	it("asks for every fill, not once", async () => {
++		const native = app({ confirmed: true });
++		const bg = await unlocked(native);
++		await pick(bg);
++		await pick(bg);
++		expect(questions(native)).toHaveLength(2);
++	});
++
++	it("asks for a card too", async () => {
++		const native = app({ confirmed: false });
++		expect((await pick(await unlocked(native), "card1")).resp).toEqual({
++			ok: false,
++			error: "unavailable",
++		});
++	});
++
++	it.each([
++		["a no", { confirmed: false }],
++		["an empty answer", null],
++		["an answer that isn't exactly true", { confirmed: "yes" }],
++	])("fills nothing after %s", async (_name, answer) => {
++		const { resp } = await pick(await unlocked(app(answer)));
++		expect(resp).toEqual({ ok: false, error: "unavailable" });
++	});
++
++	it("fills nothing when the app can't be asked", async () => {
++		const failing = app(async () => {
++			throw new Error("no app");
++		});
++		expect((await pick(await unlocked(failing))).resp.ok).toBe(false);
++		expect((await pick(await unlocked(undefined))).resp.ok).toBe(false);
++	});
++
++	it("fills nothing when the vault was locked while it asked", async () => {
++		let answer: ((value: unknown) => void) | undefined;
++		const bg = await unlocked(app(() => new Promise((resolve) => (answer = resolve))));
++		const picking = pick(bg);
++		await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
++
++		await bg.send({ type: "CRYPTO_LOCK" }, extensionSender);
++		answer?.({ confirmed: true });
++
++		expect((await picking).resp).toEqual({ ok: false, error: "unavailable" });
++	});
++
++	it("doesn't bother anyone about a site the login isn't for", async () => {
++		const native = app({ confirmed: true });
++		const bg = await unlocked(native);
++		const { resp } = await bg.send(
++			{ type: "AUTOFILL_SELECT", payload: { entryId: "login1" } },
++			pageSender("evil.com", 11),
++		);
++		expect(resp.ok).toBe(false);
++		expect(questions(native)).toHaveLength(0);
++	});
++});
++
++describe("the app hears when the vault locks and unlocks", () => {
++	const news = (native: ReturnType<typeof app>) =>
++		native.mock.calls.filter(([, m]) => m.type === "lock-state").map(([, m]) => m);
++
++	it("tells it about both", async () => {
++		const native = app(null);
++		const bg = await unlocked(native);
++		await bg.send({ type: "CRYPTO_LOCK" }, extensionSender);
++		await bg.send({ type: "CRYPTO_UNWRAP_PASSWORD_SLOT", payload: {} }, extensionSender);
++		await bg.flush();
++		expect(news(native)).toEqual([
++			{ type: "lock-state", locked: true },
++			{ type: "lock-state", locked: false },
++		]);
++	});
++});
++
++describe("passkeys ask who is at the Mac", () => {
++	const entry = {
++		id: "login1",
++		type: "login",
++		name: "GitHub",
++		urls: ["https://github.com"],
++		username: "octocat",
++		password: "pw",
++		passkeys: [{ credentialId: "AAA", rpId: "github.com", userName: "octocat" }],
++	} as unknown as Entry;
++	const get = { kind: "get" as const, rpId: "github.com", origin: "https://github.com" };
++	const create = { ...get, kind: "create" as const };
++
++	function host(over: Partial<CeremonyHost> = {}): CeremonyHost {
++		return {
++			isLocked: () => false,
++			ensureUnlocked: async () => true,
++			unlockVerifies: false,
++			verifyUser: vi.fn(async () => true),
++			loadEntries: async () => [entry],
++			showCard: async () => ({ approved: true }),
++			...over,
++		};
++	}
++
++	it.each([
++		["with the vault open", {}],
++		["after unlocking it for this", { isLocked: () => true }],
++		["when Bramble is set to confirm once per unlock", { unlockVerifies: true }],
++	])("asks before using or saving one, %s", async (_name, over) => {
++		const using = host(over);
++		expect(await runGetCeremony(get, using)).toMatchObject({ approved: true, userVerified: true });
++		expect(using.verifyUser).toHaveBeenCalledTimes(1);
++
++		const saving = host(over);
++		expect(await runCreateCeremony(create, saving)).toMatchObject({
++			approved: true,
++			userVerified: true,
++		});
++		expect(saving.verifyUser).toHaveBeenCalledTimes(1);
++	});
++
++	it("does neither after a no", async () => {
++		const no = host({ verifyUser: async () => false });
++		expect(await runGetCeremony(get, no)).toEqual({ approved: false });
++		expect(await runCreateCeremony(create, no)).toEqual({ approved: false });
++	});
++});
++
++describe("confirmOwner", () => {
++	it("gives up when nobody answers in time", async () => {
++		vi.useFakeTimers();
++		await loadBackground({});
++		(globalThis as any).chrome.runtime.sendNativeMessage = app(() => new Promise(() => {}));
++		const { confirmOwner } = await import("./confirm-owner");
++		const answer = confirmOwner("use-passkey", "github.com", 1000);
++		await vi.advanceTimersByTimeAsync(1001);
++		expect(await answer).toBe(false);
++	});
++});
+diff --git a/clients/extension/src/background/confirm-owner.ts b/clients/extension/src/background/confirm-owner.ts
+new file mode 100644
+index 0000000..d311a03
+--- /dev/null
++++ b/clients/extension/src/background/confirm-owner.ts
+@@ -0,0 +1,43 @@
++/// <reference types="chrome" />
++
++// Added for Calm, 28 December 2026 (https://github.com/BakedToken/calm).
++//
++// Before a passkey is used or saved, or a login or card is filled, the browser this runs in shows
++// Touch ID, or asks for the Mac's password. Without a clear yes, nothing is handed over.
++
++import { api } from "../platform-api";
++
++const HOST_APP = "app.calm";
++/** Under the passkey page's own limit, so a late yes can't answer a request that's gone. */
++const PATIENCE_MS = 120_000;
++
++export type OwnerAction = "use-passkey" | "save-passkey" | "fill";
++
++export async function confirmOwner(
++	action: OwnerAction,
++	site: string,
++	timeoutMs: number = PATIENCE_MS,
++): Promise<boolean> {
++	let timer: ReturnType<typeof setTimeout> | undefined;
++	try {
++		const reply = (await Promise.race([
++			api.runtime.sendNativeMessage(HOST_APP, { type: "confirm-owner", action, site }),
++			new Promise((resolve) => {
++				timer = setTimeout(resolve, timeoutMs);
++			}),
++		])) as { confirmed?: unknown } | null | undefined;
++		return reply?.confirmed === true;
++	} catch {
++		return false;
++	} finally {
++		clearTimeout(timer);
++	}
++}
++
++/** The app asks for the owner before it opens Bramble's own window, but only while there's something
++ * in it to see: a locked vault asks for its password anyway. */
++export function reportLockState(locked: boolean): void {
++	try {
++		void api.runtime.sendNativeMessage(HOST_APP, { type: "lock-state", locked }).catch(() => {});
++	} catch {}
++}
+diff --git a/clients/extension/src/background/session.ts b/clients/extension/src/background/session.ts
+index 36fe725..100b13c 100644
+--- a/clients/extension/src/background/session.ts
++++ b/clients/extension/src/background/session.ts
+@@ -14,6 +14,7 @@ import { SyncVaultMsgSchema } from "../sync/messages";
+ import { clearIndex } from "./autofill-index";
+ import { runDueBackups } from "./backup";
+ import { CAPTURE_KEY_PREFIX } from "./corner-prompt";
++import { reportLockState } from "./confirm-owner";
+ import { retargetLink } from "./desktop-link";
+ import { mailboxDriver, retargetMailboxToOpenVault } from "./mailbox";
+ import { sendToOffscreen } from "./offscreen-client";
+@@ -222,6 +223,8 @@ async function broadcastLockState(
+ 	locked: boolean,
+ 	generation = autofillSessionGeneration,
+ ): Promise<void> {
++	// Added for Calm, 28 December 2026.
++	reportLockState(locked);
+ 	try {
+ 		const tabs = await api.tabs.query({});
+ 		if (generation !== autofillSessionGeneration) return;
+diff --git a/clients/extension/src/background/webauthn-provider.ts b/clients/extension/src/background/webauthn-provider.ts
+index 3034d30..91adb4c 100644
+--- a/clients/extension/src/background/webauthn-provider.ts
++++ b/clients/extension/src/background/webauthn-provider.ts
+@@ -21,6 +21,7 @@ import {
+ 	passkeyPrfEval,
+ 	savePlacement,
+ } from "./passkey-store";
++import { confirmOwner } from "./confirm-owner";
+ import { openPopoutAt, openUnlockView } from "./popout";
+ import { getPasskeyConfirmOncePerUnlock, getPasskeyProviderEnabled } from "./prefs";
+ import { extensionOnly, on } from "./router";
+@@ -189,7 +190,13 @@ function cornerCeremonyForTab(tabId: number, requestGone: () => boolean): Ceremo
+ 				isLocked: () => startedLocked,
+ 				ensureUnlocked: () => ensureUnlocked(remaining()),
+ 				unlockVerifies: await getPasskeyConfirmOncePerUnlock(),
+-				verifyUser: () => verifyUser(req, remaining(), requestGone),
++				// Changed for Calm, 28 December 2026: the app asks, instead of Bramble's own window.
++				verifyUser: () =>
++					confirmOwner(
++						req.kind === "create" ? "save-passkey" : "use-passkey",
++						req.rpId,
++						remaining(),
++					),
+ 				loadEntries: loadDecryptedEntries,
+ 				showCard: async (opts) => {
+ 					const reply = await showCard(tabId, cardPayload(req, opts), remaining());
+diff --git a/clients/extension/src/background/webauthn-proxy.ts b/clients/extension/src/background/webauthn-proxy.ts
+index 3fe93d7..6903ab1 100644
+--- a/clients/extension/src/background/webauthn-proxy.ts
++++ b/clients/extension/src/background/webauthn-proxy.ts
+@@ -146,21 +146,11 @@ async function unlockAndLoad(
+ 	return { startedLocked, entries };
+ }
+ 
+-/**
+- * Approve, claiming user verification only when it happened: the unlock this ceremony just did,
+- * an earlier unlock when the user chose once per unlock, or a confirm-it's-you for a request that
+- * needs one. A card click alone is consent, so an already-unlocked vault otherwise reports UV=0
+- * unless the site needs verification (docs/passkey-prf.md).
+- */
++/** Changed for Calm, 28 December 2026: every use confirms it's them, whatever the site asks for. */
+ async function approve(
+-	req: CeremonyRequest,
+ 	host: CeremonyHost,
+-	startedLocked: boolean,
+ 	choice: Omit<Approved, "approved" | "userVerified">,
+ ): Promise<CeremonyDecision> {
+-	if (startedLocked || host.unlockVerifies)
+-		return { approved: true, userVerified: true, ...choice };
+-	if (!req.needsVerification) return { approved: true, userVerified: false, ...choice };
+ 	if (!(await host.verifyUser())) return { approved: false };
+ 	return { approved: true, userVerified: true, ...choice };
+ }
+@@ -187,7 +177,7 @@ export async function runGetCeremony(
+ 
+ 	// The locked path already confirmed via the unlock card, so a single match just proceeds.
+ 	if (startedLocked && matches.length === 1) {
+-		return approve(req, host, startedLocked, { credentialId: matches[0]?.passkey.credentialId });
++		return approve(host, { credentialId: matches[0]?.passkey.credentialId });
+ 	}
+ 
+ 	// Otherwise always show which account(s): one so the user sees who they're signing in as,
+@@ -199,7 +189,7 @@ export async function runGetCeremony(
+ 		})),
+ 	});
+ 	if (!reply.approved) return { approved: false };
+-	return approve(req, host, startedLocked, {
++	return approve(host, {
+ 		credentialId: reply.choice ?? matches[0]?.passkey.credentialId,
+ 	});
+ }
+@@ -224,13 +214,13 @@ export async function runCreateCeremony(
+ 		if (!startedLocked && !(await host.showCard({ existingLoginName: target.name })).approved) {
+ 			return { approved: false };
+ 		}
+-		return approve(req, host, startedLocked, { placement: { entryId: target.id } });
++		return approve(host, { placement: { entryId: target.id } });
+ 	}
+ 
+ 	const candidates = loginsCoveringRpId(entries, req.rpId);
+ 	if (candidates.length === 0) {
+ 		if (!startedLocked && !(await host.showCard({})).approved) return { approved: false };
+-		return approve(req, host, startedLocked, { placement: "new" });
++		return approve(host, { placement: "new" });
+ 	}
+ 
+ 	// Several accounts on this domain and no clear match: let the user pick one or create new.
+@@ -238,7 +228,7 @@ export async function runCreateCeremony(
+ 		candidates: candidates.map((c) => ({ id: c.id, name: c.name, username: c.username })),
+ 	});
+ 	if (!reply.approved) return { approved: false };
+-	return approve(req, host, startedLocked, {
++	return approve(host, {
+ 		placement: reply.choice && reply.choice !== "new" ? { entryId: reply.choice } : "new",
+ 	});
+ }
+diff --git a/clients/extension/src/content/content.dom.test.ts b/clients/extension/src/content/content.dom.test.ts
+index 360d039..77c32a6 100644
+--- a/clients/extension/src/content/content.dom.test.ts
++++ b/clients/extension/src/content/content.dom.test.ts
+@@ -2367,6 +2367,91 @@ describe("content: the fill shortcut picks the login for the typed username", ()
+ 	});
+ });
+ 
++// Added for Calm, 28 December 2026: Touch ID takes the focus away while a pick waits for its answer.
++describe("content: a fill waits for the focus to come back", () => {
++	const FILL = {
++		ok: true,
++		data: {
++			payload: { kind: "login", username: "alice", password: "pw" },
++			isAuto: false,
++			otpOnly: false,
++			sessionGeneration: 1,
++		},
++	};
++	let focused = true;
++
++	beforeEach(async () => {
++		vi.useFakeTimers();
++		focused = true;
++		vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
++			width: 200,
++			height: 24,
++			top: 0,
++			left: 0,
++			right: 200,
++			bottom: 24,
++			x: 0,
++			y: 0,
++			toJSON: () => ({}),
++		} as DOMRect);
++		vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
++		fillForm.mockClear();
++		pendingQueryResponses.length = 0;
++		pendingSelectResponses.length = 0;
++		document.body.innerHTML = `
++			<form>
++				<input id="user" type="text" autocomplete="username" />
++				<input id="pass" type="password" autocomplete="current-password" />
++			</form>`;
++		invalidatePageFields();
++		(document.getElementById("user") as HTMLInputElement).focus();
++		send({ type: "AUTOFILL_SHORTCUT" });
++		await vi.advanceTimersByTimeAsync(0);
++		pendingQueryResponses.pop()?.({
++			ok: true,
++			data: result({
++				trigger: "shortcut",
++				logins: [{ id: "alice", name: "Alice", secondary: "alice@example.com" }],
++			}),
++		});
++		await vi.advanceTimersByTimeAsync(0);
++		focused = false;
++		window.dispatchEvent(new Event("blur"));
++		await vi.advanceTimersByTimeAsync(10);
++	});
++
++	afterEach(() => {
++		vi.restoreAllMocks();
++		vi.useRealTimers();
++	});
++
++	it("fills when the answer comes after the focus is back", () => {
++		focused = true;
++		window.dispatchEvent(new Event("focus"));
++		pendingSelectResponses.pop()?.(FILL);
++		expect(fillForm).toHaveBeenCalledTimes(1);
++	});
++
++	it("fills when the answer comes just before the focus is back", async () => {
++		pendingSelectResponses.pop()?.(FILL);
++		expect(fillForm).not.toHaveBeenCalled();
++		await vi.advanceTimersByTimeAsync(500);
++		focused = true;
++		window.dispatchEvent(new Event("focus"));
++		await vi.advanceTimersByTimeAsync(0);
++		expect(fillForm).toHaveBeenCalledTimes(1);
++	});
++
++	it("fills nothing when the focus stays away", async () => {
++		pendingSelectResponses.pop()?.(FILL);
++		await vi.advanceTimersByTimeAsync(10_000);
++		focused = true;
++		window.dispatchEvent(new Event("focus"));
++		await vi.advanceTimersByTimeAsync(0);
++		expect(fillForm).not.toHaveBeenCalled();
++	});
++});
++
+ describe("content: the rendered match list is capped", () => {
+ 	beforeEach(() => {
+ 		showMatches.mockClear();
+diff --git a/clients/extension/src/content/content.ts b/clients/extension/src/content/content.ts
+index d57d46c..a9d7e1a 100644
+--- a/clients/extension/src/content/content.ts
++++ b/clients/extension/src/content/content.ts
+@@ -1169,7 +1169,24 @@ function selectMatch(
+ 		payload: section
+ 			? { entryId, slots, langs }
+ 			: { entryId, isAuto, otpOnly, ...(shortcut ? { shortcut } : {}) },
+-	}).then((response) => applySelectResponse(intent, response));
++	}).then((response) => {
++		if (!response?.ok || documentIsActive()) return applySelectResponse(intent, response);
++		return focusReturns().then(() => applySelectResponse(intent, response));
++	});
++}
++
++/** Added for Calm, 28 December 2026: Touch ID's window can still be closing when the answer comes.
++ * If the focus stays away, the fill is refused as it always was. */
++function focusReturns(): Promise<void> {
++	return new Promise((resolve) => {
++		const done = () => {
++			clearTimeout(timer);
++			window.removeEventListener("focus", done);
++			resolve();
++		};
++		const timer = setTimeout(done, 3000);
++		window.addEventListener("focus", done);
++	});
+ }
+ 
+ /**
+@@ -2609,7 +2626,8 @@ function bootstrap(): void {
+ 	window.addEventListener("blur", () => {
+ 		// Moving focus into the authenticated picker iframe keeps the top document focused.
+ 		setTimeout(() => {
+-			if (!document.hasFocus()) cancelOperations();
++			// Changed for Calm, 28 December 2026: Touch ID has the focus while a pick waits.
++			if (!document.hasFocus() && !activeFill) cancelOperations();
+ 		}, 0);
+ 	});
+ }
+diff --git a/clients/extension/src/test/test-harness.ts b/clients/extension/src/test/test-harness.ts
+index 3c7a2f2..c203c24 100644
+--- a/clients/extension/src/test/test-harness.ts
++++ b/clients/extension/src/test/test-harness.ts
+@@ -326,6 +326,8 @@ function makeChrome(opts: ChromeMockOptions): { chrome: any; state: HarnessState
+ 
+ 	const chrome = {
+ 		runtime: {
++			// Added for Calm, 28 December 2026: the app's answer when it's asked for the owner.
++			sendNativeMessage: async () => ({ confirmed: true }),
+ 			id: "testext",
+ 			getURL: (p: string) => `${EXT_ORIGIN}/${p}`,
+ 			getManifest: () => ({ name: "Bramble" }),
+diff --git a/packages/manifests/safari/manifest.json b/packages/manifests/safari/manifest.json
+index cc70940..2baa6ac 100644
+--- a/packages/manifests/safari/manifest.json
++++ b/packages/manifests/safari/manifest.json
+@@ -41,8 +41,14 @@
+ 		"scripts": ["background.js"],
+ 		"type": "module"
+ 	},
+-	"permissions": ["storage", "unlimitedStorage", "alarms", "clipboardWrite", "webRequest"],
+-	"optional_permissions": ["nativeMessaging"],
++	"permissions": [
++		"storage",
++		"unlimitedStorage",
++		"alarms",
++		"clipboardWrite",
++		"webRequest",
++		"nativeMessaging"
++	],
+ 	"host_permissions": ["<all_urls>"],
+ 	"content_scripts": [
+ 		{

@@ -20,6 +20,10 @@ public final class ExtensionHost: NSObject {
     /// Shows the popup of the extension's toolbar button.
     public var showPopup: ((WKWebExtension.Action) -> Void)?
 
+    /// Makes sure that the Mac's owner is there. The text finishes the sentence "Calm Probe is trying
+    /// to". Nobody is let through until the app sets this.
+    public var confirmOwner: (String) async -> Bool = { _ in false }
+
     private let pageConfiguration: WKWebViewConfiguration
     private var popupWindows: [ExtensionPopupWindow] = []
     private var keepAwake: Task<Void, Never>?

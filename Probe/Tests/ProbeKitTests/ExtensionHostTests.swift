@@ -104,6 +104,113 @@ final class ExtensionHostTests: XCTestCase {
         XCTAssertEqual(saved as? Int, 1)
     }
 
+    /// Bramble keeps its unlock key here, so the vault locks when the app quits.
+    func testSessionStorageIsForgotten() async throws {
+        let storeID = UUID()
+        let first = try await loadedHost(storeID: storeID)
+        let page = try await openExtensionPage("options.html", in: first)
+        _ = try await page.callAsyncJavaScript(
+            "await browser.storage.session.set({probe: 1}); return true", contentWorld: .page)
+        try first.unload()
+
+        let second = try await loadedHost(storeID: storeID)
+        let reopened = try await openExtensionPage("options.html", in: second)
+        let saved = try await reopened.callAsyncJavaScript(
+            "return (await browser.storage.session.get('probe')).probe ?? null", contentWorld: .page)
+
+        XCTAssertNil(saved as? Int)
+    }
+
+    // MARK: - Touch ID
+
+    func testBrambleCanAskForTheOwner() async throws {
+        let host = try await loadedHost()
+        let settings = try await openExtensionPage("options.html", in: host)
+        let question = """
+            const reply = await browser.runtime.sendNativeMessage(
+                'app.calm', {type: 'confirm-owner', action: 'use-passkey', site: 'probe.test'});
+            return reply.confirmed;
+            """
+
+        let unset = try await settings.callAsyncJavaScript(question, contentWorld: .page)
+        XCTAssertEqual(unset as? Bool, false, "Nobody is let through until the app can ask")
+
+        let owner = Owner(says: true)
+        host.confirmOwner = owner.confirm
+        let yes = try await settings.callAsyncJavaScript(question, contentWorld: .page)
+        XCTAssertEqual(yes as? Bool, true)
+        XCTAssertEqual(owner.asked, ["sign in to probe.test with your passkey"])
+
+        owner.answer = false
+        let no = try await settings.callAsyncJavaScript(question, contentWorld: .page)
+        XCTAssertEqual(no as? Bool, false)
+    }
+
+    /// From the page, through Bramble with an open vault, to the app and back into the page.
+    func testFillingAPasswordNeedsTheOwner() async throws {
+        let host = try await loadedHost()
+        let owner = Owner(says: false)
+        host.confirmOwner = owner.confirm
+        let page = try await openPage(in: host, html: Self.loginForm)
+        let settings = try await openExtensionPage("options.html", in: host)
+        try await openTestVault(from: settings)
+
+        NSApp.activate()
+        page.window?.makeKeyAndOrderFront(nil)
+        page.window?.makeFirstResponder(page)
+        try await Task.sleep(for: .seconds(1))
+        let hasFocus = try await page.callAsyncJavaScript(
+            "document.querySelector('[name=username]').focus(); return document.hasFocus()",
+            contentWorld: .page)
+        try XCTSkipUnless(hasFocus as? Bool == true, "Bramble fills only a page that has the focus")
+
+        try await pressFillShortcut(from: settings)
+        try await waitUntil { owner.asked.count == 1 }
+        try await Task.sleep(for: .seconds(1))
+        let refused = try await password(in: page)
+        XCTAssertEqual(refused, "", "Nothing is filled in after a no")
+
+        owner.answer = true
+        try await pressFillShortcut(from: settings)
+        try await waitUntil { owner.asked.count == 2 }
+        try await Task.sleep(for: .seconds(1))
+        let filled = try await password(in: page)
+        XCTAssertEqual(filled, "made-up")
+        XCTAssertEqual(owner.asked.last, "fill in what you saved in Bramble on probe.test")
+    }
+
+    func testOpeningAnOpenVaultNeedsTheOwner() async throws {
+        let host = try await loadedHost()
+        _ = try await openPage(in: host)
+        let settings = try await openExtensionPage("options.html", in: host)
+        let owner = Owner(says: false)
+        host.confirmOwner = owner.confirm
+        var shown = 0
+        host.showPopup = { _ in shown += 1 }
+
+        try await host.openAction()
+        try await waitUntil { shown == 1 }
+        XCTAssertEqual(owner.asked, [], "A locked vault asks for its password instead")
+
+        try await openTestVault(from: settings)
+        try await host.openAction()
+        try await waitUntil { owner.asked == ["open Bramble"] }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(shown, 1, "Bramble stays closed after a no")
+
+        let opened = try await settings.callAsyncJavaScript(
+            """
+            try { return !!(await browser.windows.create({url: 'popup.html?detached=1', type: 'popup'})); }
+            catch { return false; }
+            """, contentWorld: .page)
+        XCTAssertEqual(opened as? Bool, false, "So does its own window")
+        XCTAssertEqual(owner.asked.count, 2)
+
+        owner.answer = true
+        try await host.openAction()
+        try await waitUntil { shown == 2 }
+    }
+
     // MARK: - Helpers
 
     private func loadedHost(
@@ -114,12 +221,75 @@ final class ExtensionHostTests: XCTestCase {
         return host
     }
 
-    private func openPage(in host: ExtensionHost) async throws -> WKWebView {
+    /// Stands in for the person at the Mac.
+    @MainActor
+    private final class Owner {
+        var answer: Bool
+        private(set) var asked: [String] = []
+
+        init(says answer: Bool) { self.answer = answer }
+
+        func confirm(_ reason: String) async -> Bool {
+            asked.append(reason)
+            return answer
+        }
+    }
+
+    private static let loginForm = """
+        <!doctype html><title>Test page</title>
+        <form><input name="username" autocomplete="username">
+        <input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>
+        """
+
+    /// Opens a vault with one made-up login, the way Bramble's own screens do.
+    private func openTestVault(from settings: WKWebView) async throws {
+        let problem = try await settings.callAsyncJavaScript(
+            """
+            const send = (message) => browser.runtime.sendMessage(message);
+            await browser.storage.session.set({'vault.activeId': 'v1'});
+            const opened = await send({type: 'CRYPTO_GENERATE_VEK', vaultId: 'v1', payload: {}});
+            if (!opened?.ok) return 'open: ' + JSON.stringify(opened);
+            const owner = await send({type: 'AUTOFILL_GET_SESSION_OWNER'});
+            if (!owner?.ok) return 'owner: ' + JSON.stringify(owner);
+            const saved = await send({type: 'AUTOFILL_SET_INDEX', payload: {owner: owner.data, entries: [{
+                type: 'login', id: 'login1', hostnames: ['probe.test'], name: 'Test',
+                username: 'someone', password: 'made-up'}]}});
+            return saved?.ok ? null : 'login: ' + JSON.stringify(saved);
+            """, contentWorld: .page)
+        XCTAssertNil(problem as? String)
+    }
+
+    private func pressFillShortcut(from settings: WKWebView) async throws {
+        _ = try await settings.callAsyncJavaScript(
+            """
+            for (const tab of await browser.tabs.query({})) {
+                await browser.tabs.sendMessage(tab.id, {type: 'AUTOFILL_SHORTCUT'}).catch(() => {});
+            }
+            return true;
+            """, contentWorld: .page)
+    }
+
+    private func password(in page: WKWebView) async throws -> String? {
+        try await page.callAsyncJavaScript(
+            "return document.querySelector('[name=password]').value", contentWorld: .page) as? String
+    }
+
+    private func waitUntil(_ condition: () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<50 {
+            if condition() { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTFail("It didn't happen in 10 seconds", line: line)
+    }
+
+    private func openPage(
+        in host: ExtensionHost, html: String = "<!doctype html><title>Test page</title><p>Hello"
+    ) async throws -> WKWebView {
         let page = host.makePageWebView()
         show(page)
         let address = try XCTUnwrap(URL(string: "https://probe.test/"))
         page.loadSimulatedRequest(
-            URLRequest(url: address), responseHTML: "<!doctype html><title>Test page</title><p>Hello")
+            URLRequest(url: address), responseHTML: html)
         try await waitUntilLoaded(page, at: "https://probe.test/")
         return page
     }
