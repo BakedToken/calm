@@ -96,3 +96,15 @@ jobs:
           screencapture -x build/window.png
           kill "$app"
           Calm/scripts/print-picture.sh build/window.png app
+      # The check is only worth something if it catches a build that does save to disk. Last, as it leaves a trace.
+      - name: See the check catch a build that saves to disk
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          sed -i '' 's/WKWebsiteDataStore\.nonPersistent()/WKWebsiteDataStore.default()/' Calm/Sources/CalmKit/Browser.swift
+          grep -q 'WKWebsiteDataStore.default()' Calm/Sources/CalmKit/Browser.swift
+          Calm/scripts/make-app.sh 0.1 1 build-leaky
+          result=$(Calm/scripts/check-nothing-left.sh build-leaky/Calm.app 2>&1) || true
+          echo "$result"
+          git checkout -q Calm/Sources/CalmKit/Browser.swift
+          grep -q '^LEFT BEHIND' <<< "$result"
+        timeout-minutes: 12
