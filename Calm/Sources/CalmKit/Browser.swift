@@ -41,7 +41,18 @@ final class Browser {
         URL.applicationSupportDirectory.appending(path: "io.github.bakedtoken.browser", directoryHint: .isDirectory)
     }
 
-    init(folder: URL, now: @escaping () -> Date = Date.init) {
+    /// When Calm opened, plus the time since. It goes on while the Mac sleeps, and changing the Mac's
+    /// clock doesn't move it, so no tab grows old all at once. Nothing saved depends on it.
+    nonisolated static func steadyNow(from start: Date = Date(), elapsed: (() -> Duration)? = nil) -> () -> Date {
+        let clock = ContinuousClock()
+        let began = clock.now
+        return {
+            let passed = (elapsed?() ?? began.duration(to: clock.now)).components
+            return start.addingTimeInterval(Double(passed.seconds) + Double(passed.attoseconds) / 1e18)
+        }
+    }
+
+    init(folder: URL, now: @escaping () -> Date = Browser.steadyNow()) {
         self.folder = folder
         self.now = now
         settingsFile = SavedFile(folder.appending(path: "Settings.json"), empty: Settings())
