@@ -27,6 +27,10 @@ final class PictureTests: XCTestCase {
         try await Support.wait { window.tabs.selected.title.hasPrefix("Green") }
 
         try await take("light", window)
+        window.tabs.selected.open(URL(string: "https://nothing.invalid")!)
+        try await Support.wait(30) { window.tabs.selected.problem != nil }
+        try await take("problem", window)
+        window.tabs.selected.goBack()
         browser.bookmarks.addFolder(named: "Food")
         window.focusAddress(nil)
         window.addressBar.text = "cal"
