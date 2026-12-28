@@ -165,4 +165,13 @@ final class OldTabsTests: XCTestCase {
         XCTAssertFalse(isOpen(tab))
         XCTAssertEqual(browser.closedTabs.last?.url, URL(string: "http://127.0.0.1:9/old"))
     }
+
+    func testTimeIsCountedWhateverTheClockSays() {
+        var passed = Duration.zero
+        let start = Date(timeIntervalSince1970: 1000)
+        let now = Browser.steadyNow(from: start, elapsed: { passed })
+        XCTAssertEqual(now(), start)
+        passed = .seconds(90.5)
+        XCTAssertEqual(now(), start + 90.5)
+    }
 }
