@@ -1,4 +1,5 @@
 import Foundation
+import XCTest
 @testable import CalmKit
 
 @MainActor
@@ -11,6 +12,21 @@ enum Support {
         let browser = Browser(folder: folder, now: now)
         browsers.append(browser)
         return browser
+    }
+
+    /// Waits for something a page or WebKit does in its own time.
+    static func wait(
+        _ seconds: Double = 10, file: StaticString = #filePath, line: UInt = #line,
+        until condition: @MainActor () -> Bool
+    ) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !condition() {
+            if Date() > end {
+                XCTFail("Still waiting after \(seconds) seconds", file: file, line: line)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     nonisolated static func newFolder() -> URL {
