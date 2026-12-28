@@ -214,4 +214,67 @@ final class PageDelegateTests: XCTestCase {
         _ = await stop
         try await Support.wait { window.window?.attachedSheet == nil }
     }
+
+    func testOneQuestionAboutOtherAppsAtATime() async throws {
+        let tab = list.open(nil)
+        tab.makePage()
+        let delegate = try XCTUnwrap(tab.delegate)
+        let mail = URL(string: "mailto:someone@example.com")!
+        dialogs.holds = true
+        Task { await delegate.openElsewhere(mail, site: "x.example", clicked: true) }
+        try await Support.wait { self.dialogs.asked.count == 1 }
+        Task { await delegate.openElsewhere(mail, site: "x.example", clicked: true) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(dialogs.asked.count, 1)
+        list.close(tab)
+    }
+
+    func testAScriptsClickDoesntUndoARefusal() async throws {
+        let (tab, _) = try await loaded(
+            ["/": "<title>Home</title><a href='mailto:someone@example.com'>Mail</a>"], title: "Home")
+        dialogs.yes = false
+        _ = try await run("document.querySelector('a').click(); return 1", in: tab)
+        try await Support.wait { self.dialogs.asked.count == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        _ = try await run("document.querySelector('a').click(); return 1", in: tab)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(dialogs.asked.count, 1)
+    }
+
+    func testAPageThatReloadsItselfCanStillBeStopped() async throws {
+        dialogs.stopAt = 2
+        let server = try await TestServer.start(["/": "<script>alert('again'); location.reload()</script>"])
+        let tab = list.open(server.url("/"))
+        try await Support.wait { self.dialogs.asked.count >= 2 }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(dialogs.asked.map(\.canStop), [false, true])
+        list.close(tab)
+    }
+
+    func testOneClickOpensOneTab() async throws {
+        let (tab, _) = try await loaded(["/": "<title>Home</title>", "/child": "<title>Child</title>"], title: "Home")
+        let before = list.tabs.count
+        _ = try await run("for (let i = 0; i < 5; i++) window.open('/child'); return 1", in: tab)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(list.tabs.count, before + 1)
+    }
+
+    func testClosingTakesDownEverySheetOfATab() async throws {
+        let window = browser.openWindow()
+        defer { window.close() }
+        let tab = window.tabs.selected.id
+        var answered = 0
+        Task {
+            _ = await window.mayOpenOtherApp("Mail", from: "x.example", tab: tab)
+            answered += 1
+        }
+        Task {
+            _ = await window.alert("Hi", from: "x.example", canStop: false, tab: tab)
+            answered += 1
+        }
+        try await Support.wait { window.window?.attachedSheet != nil }
+        try await Task.sleep(for: .milliseconds(500))
+        window.dismiss(tab: tab)
+        try await Support.wait { answered == 2 }
+    }
 }

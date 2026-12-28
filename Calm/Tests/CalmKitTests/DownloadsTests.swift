@@ -17,6 +17,9 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(name(".."), "Download")
         XCTAssertEqual(name("a/b:c.txt"), "a-b-c.txt")
         XCTAssertEqual(name("two\nlines.txt"), "twolines.txt")
+        // A hidden mark that turns text around would make an app look like a PDF.
+        XCTAssertEqual(name("invoice\u{202E}fdp.app"), "invoicefdp.app")
+        XCTAssertEqual(name("\u{2067}a\u{2069}.txt"), "a.txt")
         XCTAssertLessThanOrEqual(name(String(repeating: "é", count: 400) + ".pdf").utf8.count, 240)
         XCTAssertTrue(name(String(repeating: "a", count: 400) + ".pdf").hasSuffix(".pdf"))
         XCTAssertEqual(Downloads.safeName("x.txt", in: folder, taken: ["X.TXT"]).lastPathComponent, "x 2.txt")
