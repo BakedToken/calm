@@ -47,10 +47,11 @@ final class BrowserWindowTests: XCTestCase {
         XCTAssertEqual(shownItems(window), [.toggleSidebar, .back, .forward, .address])
     }
 
-    func testHiddenSidebarIsRemembered() {
+    func testHiddenSidebarIsRemembered() async throws {
         XCTAssertFalse(window.sidebarIsHidden)
         window.toggleSidebar(nil)
-        XCTAssertTrue(window.sidebarIsHidden)
+        // The sidebar folds away over a moment.
+        try await Support.wait { self.window.sidebarIsHidden }
         let again = Support.browser(folder: folder)
         others.append(again)
         XCTAssertTrue(again.openWindow().sidebarIsHidden)
