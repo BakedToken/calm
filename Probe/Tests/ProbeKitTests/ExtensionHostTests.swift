@@ -7,6 +7,10 @@ import XCTest
 /// These need Probe/Extensions/Bramble, which Probe/scripts/build-bramble.sh makes.
 @MainActor
 final class ExtensionHostTests: XCTestCase {
+    /// Every host made so far. WebKit stops the program when its processes are thrown away while an
+    /// extension is still loaded. The app keeps its host until it quits, so the tests do too.
+    private static var hosts: [ExtensionHost] = []
+
     /// Pages in a window aren't slowed down the way hidden ones are.
     private var windows: [NSWindow] = []
 
@@ -129,7 +133,7 @@ final class ExtensionHostTests: XCTestCase {
         let question = """
             const reply = await browser.runtime.sendNativeMessage(
                 'app.calm', {type: 'confirm-owner', action: 'use-passkey', site: 'probe.test'});
-            return reply.confirmed;
+            return reply.confirmed === true;
             """
 
         let unset = try await settings.callAsyncJavaScript(question, contentWorld: .page)
@@ -216,6 +220,7 @@ final class ExtensionHostTests: XCTestCase {
         storeID: UUID = UUID(), recordsErrors: Bool = false
     ) async throws -> ExtensionHost {
         let host = ExtensionHost(storeID: storeID, recordsErrors: recordsErrors)
+        Self.hosts.append(host)
         try await host.load(from: Self.brambleFolder())
         return host
     }
