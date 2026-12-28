@@ -9,7 +9,7 @@ on:
       replay:
         description: "Commits to test first, in order, each as red:SHA or green:SHA"
       fixes:
-        description: "Later fixes to put on top of each green step, as commit SHAs"
+        description: "Fixes to the build or the tests to put on top of every step, as commit SHAs"
 
 permissions:
   contents: read
@@ -43,11 +43,9 @@ jobs:
             kind=${step%%:*}
             sha=${step#*:}
             git checkout -qf --detach "$sha" || exit 1
-            if [ "$kind" = green ]; then
-              for fix in $FIXES; do
-                git diff "$fix^" "$fix" -- Calm | git apply 2> /dev/null
-              done
-            fi
+            for fix in $FIXES; do
+              git diff "$fix^" "$fix" -- Calm | git apply 2> /dev/null
+            done
             log="$RUNNER_TEMP/replay-$sha.log"
             swift test --package-path Calm > "$log" 2>&1 & run=$!
             (sleep 900; pkill -f CalmPackageTests; kill $run) > /dev/null 2>&1 & watch=$!
