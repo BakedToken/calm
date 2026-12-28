@@ -6,19 +6,24 @@ import WebKit
 public final class CalmApp: NSObject, NSApplicationDelegate {
     private let browser: Browser
     private let isSmokeTest: Bool
+    private let visit: URL?
     private var oldTabsTimer: Timer?
     private var wakeWatch: (any NSObjectProtocol)?
 
-    init(browser: Browser, isSmokeTest: Bool = false) {
+    init(browser: Browser, isSmokeTest: Bool = false, visit: URL? = nil) {
         self.browser = browser
+        self.visit = visit
         self.isSmokeTest = isSmokeTest
     }
 
     public static func run() {
         let app = NSApplication.shared
+        let arguments = CommandLine.arguments
+        // The address after --visit, for the check that nothing is left behind.
+        let visit = arguments.firstIndex(of: "--visit").flatMap { arguments.dropFirst($0 + 1).first }
         let delegate = CalmApp(
             browser: Browser(folder: Browser.standardFolder),
-            isSmokeTest: CommandLine.arguments.contains("--smoke-test"))
+            isSmokeTest: arguments.contains("--smoke-test"), visit: visit.flatMap { URL(string: $0) })
         app.delegate = delegate
         app.setActivationPolicy(.regular)
         app.mainMenu = MainMenu.make()
@@ -30,6 +35,9 @@ public final class CalmApp: NSObject, NSApplicationDelegate {
         if browser.windows.isEmpty { browser.openWindow() }
         NSApp.activate()
         watchForOldTabs()
+        if let visit, let window = browser.windows.first {
+            Task { await Visit.run(visit, in: window) }
+        }
         if isSmokeTest, let window = browser.windows.first {
             window.tabs.selected.open(URL(string: "https://example.com")!)
             Task { await SmokeTest.run(window.tabs.selected) }

@@ -85,6 +85,9 @@ jobs:
       - name: Show where it crashed
         if: failure()
         run: Calm/scripts/show-crashes.sh
+      - name: Browse, then check that nothing is left behind
+        run: Calm/scripts/check-nothing-left.sh build/Calm.app
+        timeout-minutes: 6
       - name: Take a picture of the window
         if: matrix.os == 'macos-26-intel'
         run: |

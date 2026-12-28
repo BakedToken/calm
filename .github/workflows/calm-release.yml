@@ -1,0 +1,103 @@
+name: Calm release
+
+# Makes the download. Started by hand.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    # The app is built for Apple silicon too. Intel Macs are used because they're easier to get.
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      SIGN_IDENTITY: Calm test signing
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # This job can change the project, so the app it runs mustn't find the key to do that.
+          persist-credentials: false
+
+      # Made here, used once and thrown away with this machine. A permanent one comes before 1.0.
+      - name: Make a temporary signing certificate
+        run: |
+          work=$(mktemp -d)
+          password=$(uuidgen)
+          keychain="$RUNNER_TEMP/calm-signing.keychain-db"
+          cat > "$work/certificate.conf" <<EOF
+          [req]
+          distinguished_name = name
+          x509_extensions = signing
+          prompt = no
+          [name]
+          CN = $SIGN_IDENTITY
+          [signing]
+          basicConstraints = critical, CA:false
+          keyUsage = critical, digitalSignature
+          extendedKeyUsage = critical, codeSigning
+          EOF
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
+            -config "$work/certificate.conf" -keyout "$work/key.pem" -out "$work/certificate.pem"
+          /usr/bin/openssl pkcs12 -export -name "$SIGN_IDENTITY" -passout "pass:$password" \
+            -inkey "$work/key.pem" -in "$work/certificate.pem" -out "$work/identity.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$work/identity.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm -rf "$work"
+
+      - name: Build
+        run: Calm/scripts/make-app.sh 0.1 "$GITHUB_RUN_NUMBER" build
+
+      - name: Check that it runs and leaves nothing behind
+        run: |
+          codesign --verify --strict build/Calm.app
+          build/Calm.app/Contents/MacOS/Calm --smoke-test
+          Calm/scripts/check-nothing-left.sh build/Calm.app
+
+      - name: Take a picture
+        run: |
+          build/Calm.app/Contents/MacOS/Calm & app=$!
+          sleep 15
+          screencapture -x build/window.png
+          kill "$app"
+
+      # A draft, so it can be checked before anyone else sees it.
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ditto -c -k --keepParent build/Calm.app build/Calm.zip
+          cat > build/notes.md <<'EOF'
+          An early version of Calm to try, not yet for daily use. It has no ad blocking, Focus or Bramble yet, and every website signs you out when it quits. Follow the [checklist](https://github.com/BakedToken/calm/blob/main/Calm/CHECKLIST.md). It needs macOS 15.4 or later.
+
+          Calm is open source under [GPL-3.0](https://github.com/BakedToken/calm/blob/main/LICENSE), and its source is attached below.
+          EOF
+          gh release create "calm-0.1-$GITHUB_RUN_NUMBER" build/Calm.zip build/window.png \
+            --draft --target "$GITHUB_SHA" --prerelease --title "Calm 0.1 (early)" --notes-file build/notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Calm
+          path: build/Calm.zip
+          if-no-files-found: error
+
+  # Runs the download itself on Apple silicon. If no Mac was free, run this job again.
+  apple-silicon:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: Calm
+      - run: ditto -x -k Calm.zip .
+      - run: Calm.app/Contents/MacOS/Calm --smoke-test
