@@ -1,0 +1,19 @@
+import Foundation
+
+/// The choices that are remembered.
+struct Settings: Codable, Equatable {
+    var searchEngine = SearchEngine.duckDuckGo
+    var closesOldTabs = true
+    var hidesSidebar = false
+}
+
+extension Settings {
+    /// A file from an older version lacks the newer choices, which keep their usual values.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? searchEngine
+        closesOldTabs = try values.decodeIfPresent(Bool.self, forKey: .closesOldTabs) ?? closesOldTabs
+        hidesSidebar = try values.decodeIfPresent(Bool.self, forKey: .hidesSidebar) ?? hidesSidebar
+    }
+}
