@@ -12,6 +12,7 @@ final class PageArea: NSViewController {
     private(set) var shownProblem: PageProblem?
     private(set) var shownPage: WKWebView?
 
+    let findBar = FindBar()
     private let container = NSView()
     private let noticeLabel = NSTextField(wrappingLabelWithString: "")
     private let showFileButton = NSButton(title: "Show in Finder", target: nil, action: nil)
@@ -47,11 +48,14 @@ final class PageArea: NSViewController {
         noticeBar.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
         noticeBar.isHidden = true
 
+        findBar.isHidden = true
+        findBar.page = { [weak self] in self?.shownPage }
         container.setContentHuggingPriority(.init(1), for: .vertical)
         stack.orientation = .vertical
         stack.spacing = 0
         stack.distribution = .fill
         stack.addArrangedSubview(noticeBar)
+        stack.addArrangedSubview(findBar)
         stack.addArrangedSubview(container)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
@@ -61,6 +65,7 @@ final class PageArea: NSViewController {
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             noticeBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            findBar.widthAnchor.constraint(equalTo: stack.widthAnchor),
             container.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
     }

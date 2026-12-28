@@ -74,6 +74,10 @@ public final class CalmApp: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc func showSettings(_ sender: Any?) {
+        browser.showSettings()
+    }
+
     @objc func newWindow(_ sender: Any?) {
         browser.openWindow()
     }

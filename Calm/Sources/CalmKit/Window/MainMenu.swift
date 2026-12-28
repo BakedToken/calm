@@ -8,6 +8,8 @@ enum MainMenu {
         add(to: bar, "Calm", [
             item("About Calm", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             .separator(),
+            item("Settings…", #selector(CalmApp.showSettings(_:)), ","),
+            .separator(),
             item("Hide Calm", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
@@ -21,6 +23,8 @@ enum MainMenu {
             .separator(),
             item("Close Tab", #selector(BrowserWindowController.closeTab(_:)), "w"),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
+            .separator(),
+            item("Print…", #selector(BrowserWindowController.printPage(_:)), "p"),
         ])
         add(to: bar, "Edit", [
             item("Undo", Selector(("undo:")), "z"),
@@ -31,11 +35,20 @@ enum MainMenu {
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Delete", #selector(NSText.delete(_:))),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            .separator(),
+            item("Find…", #selector(BrowserWindowController.showFind(_:)), "f"),
+            item("Find Next", #selector(BrowserWindowController.findNext(_:)), "g"),
+            item("Find Previous", #selector(BrowserWindowController.findPrevious(_:)), "g", [.command, .shift]),
         ])
         add(to: bar, "View", [
             item("Hide Sidebar", #selector(BrowserWindowController.toggleSidebar(_:)), "s", [.command, .control]),
             item("Reload Page", #selector(BrowserWindowController.reloadPage(_:)), "r"),
             item("Stop", #selector(BrowserWindowController.stopPage(_:)), "."),
+            .separator(),
+            item("Actual Size", #selector(BrowserWindowController.actualSize(_:)), "0"),
+            item("Zoom In", #selector(BrowserWindowController.zoomIn(_:)), "+"),
+            hidden(item("Zoom In", #selector(BrowserWindowController.zoomIn(_:)), "=")),
+            item("Zoom Out", #selector(BrowserWindowController.zoomOut(_:)), "-"),
             .separator(),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
@@ -70,6 +83,13 @@ enum MainMenu {
         holder.submenu = menu
         bar.addItem(holder)
         return menu
+    }
+
+    /// A second key for a menu item, without a second line in the menu.
+    private static func hidden(_ item: NSMenuItem) -> NSMenuItem {
+        item.isHidden = true
+        item.allowsKeyEquivalentWhenHidden = true
+        return item
     }
 
     private static func item(

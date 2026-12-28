@@ -29,6 +29,7 @@ final class Browser {
         didSet { if settings != oldValue { saveSettings() } }
     }
     var notice: Notice?
+    @ObservationIgnored var settingsWindow: SettingsWindow?
     @ObservationIgnored var windows: [BrowserWindowController] = []
     /// Newest last. Only in memory.
     @ObservationIgnored var closedTabs: [ClosedTab] = []

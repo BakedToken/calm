@@ -79,6 +79,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         addressBar.onLeave = { [weak self] in self?.focusPage() }
         addressBar.onReloadOrStop = { [weak self] in self?.reloadOrStop() }
         pageArea.onCloseNotice = { [weak self] in self?.browser.notice = nil }
+        pageArea.loadViewIfNeeded()
+        pageArea.findBar.onClose = { [weak self] in self?.hideFind() }
         watch()
     }
 
@@ -105,7 +107,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         forwardItem.isEnabled = tab.canGoForward
         if addressTab != tab.id {
             // What was half typed belongs to the tab being left.
-            if addressTab != nil { addressBar.abandonEditing(in: window) }
+            if addressTab != nil {
+                addressBar.abandonEditing(in: window)
+                pageArea.findBar.isHidden = true
+            }
             addressTab = tab.id
         }
         addressBar.show(url: tab.url, connection: tab.connection, isLoading: tab.isLoading, progress: tab.progress)
@@ -202,6 +207,44 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     @objc func stopPage(_ sender: Any?) { tabs.selected.stop() }
     @objc func showNextTab(_ sender: Any?) { tabs.selectNext() }
     @objc func showPreviousTab(_ sender: Any?) { tabs.selectPrevious() }
+
+    // MARK: Find, zoom and print
+
+    @objc func showFind(_ sender: Any?) {
+        guard tabs.selected.webView != nil else { return }
+        pageArea.findBar.isHidden = false
+        window?.makeFirstResponder(pageArea.findBar.field)
+    }
+
+    @objc func findNext(_ sender: Any?) {
+        pageArea.findBar.isHidden ? showFind(sender) : pageArea.findBar.findNext()
+    }
+
+    @objc func findPrevious(_ sender: Any?) {
+        pageArea.findBar.isHidden ? showFind(sender) : pageArea.findBar.findPrevious()
+    }
+
+    private func hideFind() {
+        pageArea.findBar.isHidden = true
+        focusPage()
+    }
+
+    @objc func zoomIn(_ sender: Any?) { zoom { $0 + 0.15 } }
+    @objc func zoomOut(_ sender: Any?) { zoom { $0 - 0.15 } }
+    @objc func actualSize(_ sender: Any?) { zoom { _ in 1 } }
+
+    private func zoom(_ change: (CGFloat) -> CGFloat) {
+        guard let page = tabs.selected.webView else { return }
+        page.pageZoom = min(3, max(0.5, change(page.pageZoom)))
+    }
+
+    @objc func printPage(_ sender: Any?) {
+        guard let page = tabs.selected.webView, let window else { return }
+        let operation = page.printOperation(with: .shared)
+        // Without a size the pages come out blank.
+        operation.view?.frame = page.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
 
     // MARK: Downloads
 
