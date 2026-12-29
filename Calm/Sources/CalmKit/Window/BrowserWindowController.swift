@@ -124,10 +124,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             addressTab = tab.id
         }
         addressBar.show(url: tab.url, connection: tab.connection, isLoading: tab.isLoading, progress: tab.progress)
+        show(browser.settings.theme)
         pageArea.show(tab)
         pageArea.show(browser.notice)
         window?.title = tab.title
         showDownloadsButton()
+    }
+
+    private func show(_ theme: Theme) {
+        window?.appearance = theme.appearance
+        window?.titlebarAppearsTransparent = theme != .system
+        window?.backgroundColor = theme.background ?? .windowBackgroundColor
+        pageArea.color = theme.background
     }
 
     private func sidebarChanged() {

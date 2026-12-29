@@ -52,6 +52,9 @@ struct Sidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollContentBackground(browser.settings.theme == .system ? .automatic : .hidden)
+        .background(browser.settings.theme.background.map { Color(nsColor: $0) } ?? .clear)
+        .tint(browser.settings.theme.accent.map { Color(nsColor: $0) })
         // A right-click on the empty part of the sidebar.
         .contextMenu(forSelectionType: UUID.self) { ids in
             if ids.isEmpty { newFolderButton }

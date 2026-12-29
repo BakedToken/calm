@@ -39,7 +39,7 @@ private struct SettingsView: View {
                 .tag(SettingsSection.about)
         }
         .padding()
-        .frame(width: 480, height: 280)
+        .frame(width: 480, height: 360)
     }
 }
 
@@ -48,6 +48,9 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            Picker("Theme", selection: $browser.settings.theme) {
+                ForEach(Theme.allCases, id: \.self) { Text($0.name).tag($0) }
+            }
             Picker("Search with", selection: $browser.settings.searchEngine) {
                 ForEach(SearchEngine.allCases, id: \.self) { Text($0.name).tag($0) }
             }
