@@ -4,11 +4,6 @@ import WebKit
 
 enum Connection { case none, encrypted, notEncrypted }
 
-/// A web view that knows its tab.
-final class PageWebView: WKWebView {
-    weak var tab: BrowserTab?
-}
-
 /// One tab. It has no web view until something is opened in it.
 @MainActor
 @Observable
