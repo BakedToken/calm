@@ -18,6 +18,8 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     var connection = Connection.none
     var lastSeen: Date
+    /// The page has asked for full screen, such as for a video.
+    var fillsWindow = false
     /// Something was typed into the page. Never what.
     @ObservationIgnored var hasTyping = false
 
@@ -85,6 +87,11 @@ final class BrowserTab: Identifiable {
         }
     }
     func stop() { webView?.stopLoading() }
+
+    func leaveFullScreen() {
+        fillsWindow = false
+        webView?.evaluateJavaScript(FullScreenFill.leave, completionHandler: nil)
+    }
 
     /// The words to offer a search for, when a typed address led nowhere.
     var searchOffer: String? {
@@ -158,6 +165,7 @@ final class BrowserTab: Identifiable {
     func committed(_ url: URL?) {
         committedURL = url
         hasTyping = false
+        fillsWindow = false
         sync()
     }
 

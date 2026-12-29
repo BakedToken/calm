@@ -119,6 +119,7 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        tab?.fillsWindow = false
         tab?.problem = .crashed(tab?.url)
     }
 

@@ -24,6 +24,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     /// The hidden sidebar is showing only because the pointer is there.
     private var isPeeking = false
     private let pointer = PointerWatch()
+    /// A page's video or other element is filling the window.
+    private(set) var videoFills = false
+    private var sidebarBeforeVideo = false
+    private var wentFullScreenForVideo = false
+    /// Tests replace this, as they have no screen to fill.
+    var toggleScreen: () -> Void = {}
     private let backItem = NSToolbarItem(itemIdentifier: .back)
     private let forwardItem = NSToolbarItem(itemIdentifier: .forward)
     private var addressTab: UUID?
@@ -66,6 +72,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             MainActor.assumeIsolated { self?.sidebarChanged() }
         }
 
+        toggleScreen = { [weak window] in window?.toggleFullScreen(nil) }
         pointer.moved = { [weak self] in self?.pointerMoved(to: $0) }
         split.view.addTrackingArea(
             NSTrackingArea(
@@ -127,6 +134,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         show(browser.settings.theme)
         pageArea.show(tab)
         pageArea.show(browser.notice)
+        fillWindow(tab.fillsWindow)
         window?.title = tab.title
         showDownloadsButton()
     }
@@ -138,8 +146,41 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         pageArea.color = theme.background
     }
 
+    private func fillWindow(_ fill: Bool) {
+        guard fill != videoFills, let window else { return }
+        if fill {
+            if isPeeking {
+                sidebarItem.isCollapsed = true
+                isPeeking = false
+            }
+            sidebarBeforeVideo = sidebarItem.isCollapsed
+            videoFills = true
+            sidebarItem.isCollapsed = true
+            window.toolbar?.isVisible = false
+            if !window.styleMask.contains(.fullScreen) {
+                wentFullScreenForVideo = true
+                toggleScreen()
+            }
+        } else {
+            window.toolbar?.isVisible = true
+            sidebarItem.isCollapsed = sidebarBeforeVideo
+            videoFills = false
+            if wentFullScreenForVideo {
+                wentFullScreenForVideo = false
+                toggleScreen()
+            }
+        }
+    }
+
+    /// Left with the green button or the menu: the page leaves too.
+    func windowDidExitFullScreen(_ notification: Notification) {
+        guard videoFills else { return }
+        wentFullScreenForVideo = false
+        tabs.selected.leaveFullScreen()
+    }
+
     private func sidebarChanged() {
-        guard !isPeeking else { return }
+        guard !isPeeking, !videoFills else { return }
         browser.settings.hidesSidebar = sidebarItem.isCollapsed
     }
 
@@ -199,6 +240,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
 
     /// Shows the hidden sidebar while the pointer is at the left edge or over it.
     func pointerMoved(to x: CGFloat) {
+        guard !videoFills else { return }
         if isPeeking {
             guard x > max(sidebarItem.viewController.view.frame.width, sidebarItem.minimumThickness) + 20 else { return }
             sidebarItem.isCollapsed = true

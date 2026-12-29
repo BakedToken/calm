@@ -4,6 +4,18 @@ import WebKit
 /// A web view that knows its tab.
 final class PageWebView: WKWebView {
     weak var tab: BrowserTab?
+    /// When the person last clicked or pressed a key on the page.
+    var lastTouched = Date.distantPast
+
+    override func mouseDown(with event: NSEvent) {
+        lastTouched = Date()
+        super.mouseDown(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        lastTouched = Date()
+        super.keyDown(with: event)
+    }
 
     /// WebKit's download items do nothing in an app like this. Each is wired to its neighbour that
     /// opens a window, and what that window would show is downloaded instead.
