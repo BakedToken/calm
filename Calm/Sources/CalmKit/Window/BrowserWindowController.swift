@@ -109,6 +109,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             // What was half typed belongs to the tab being left.
             if addressTab != nil {
                 addressBar.abandonEditing(in: window)
+                pageArea.findBar.clearHighlights()
                 pageArea.findBar.isHidden = true
             }
             addressTab = tab.id
