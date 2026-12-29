@@ -5,6 +5,7 @@ struct Settings: Codable, Equatable {
     var searchEngine = SearchEngine.duckDuckGo
     var closesOldTabs = true
     var hidesSidebar = false
+    var revealsSidebarOnHover = false
 }
 
 extension Settings {
@@ -15,5 +16,7 @@ extension Settings {
         searchEngine = try values.decodeIfPresent(SearchEngine.self, forKey: .searchEngine) ?? searchEngine
         closesOldTabs = try values.decodeIfPresent(Bool.self, forKey: .closesOldTabs) ?? closesOldTabs
         hidesSidebar = try values.decodeIfPresent(Bool.self, forKey: .hidesSidebar) ?? hidesSidebar
+        revealsSidebarOnHover =
+            try values.decodeIfPresent(Bool.self, forKey: .revealsSidebarOnHover) ?? revealsSidebarOnHover
     }
 }

@@ -41,7 +41,7 @@ enum MainMenu {
             item("Find Previous", #selector(BrowserWindowController.findPrevious(_:)), "g", [.command, .shift]),
         ])
         add(to: bar, "View", [
-            item("Hide Sidebar", #selector(BrowserWindowController.toggleSidebar(_:)), "s", [.command, .control]),
+            item("Hide Sidebar", #selector(BrowserWindowController.toggleSidebar(_:)), "s"),
             item("Reload Page", #selector(BrowserWindowController.reloadPage(_:)), "r"),
             item("Stop", #selector(BrowserWindowController.stopPage(_:)), "."),
             .separator(),

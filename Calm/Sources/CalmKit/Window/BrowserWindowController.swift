@@ -21,6 +21,9 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     private let split = NSSplitViewController()
     private let sidebarItem: NSSplitViewItem
     private var sidebarWatch: NSKeyValueObservation?
+    /// The hidden sidebar is showing only because the pointer is there.
+    private var isPeeking = false
+    private let pointer = PointerWatch()
     private let backItem = NSToolbarItem(itemIdentifier: .back)
     private let forwardItem = NSToolbarItem(itemIdentifier: .forward)
     private var addressTab: UUID?
@@ -62,6 +65,12 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         sidebarWatch = sidebarItem.observe(\.isCollapsed) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.sidebarChanged() }
         }
+
+        pointer.moved = { [weak self] in self?.pointerMoved(to: $0) }
+        split.view.addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: pointer, userInfo: nil))
 
         tabs.onEmpty = { [weak self] in self?.close() }
         tabs.dialogs = self
@@ -122,6 +131,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
     }
 
     private func sidebarChanged() {
+        guard !isPeeking else { return }
         browser.settings.hidesSidebar = sidebarItem.isCollapsed
     }
 
@@ -179,7 +189,25 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
         tabs.selected.isLoading ? tabs.selected.stop() : tabs.selected.reload()
     }
 
+    /// Shows the hidden sidebar while the pointer is at the left edge or over it.
+    func pointerMoved(to x: CGFloat) {
+        if isPeeking {
+            guard x > max(sidebarItem.viewController.view.frame.width, sidebarItem.minimumThickness) + 20 else { return }
+            sidebarItem.isCollapsed = true
+            isPeeking = false
+        } else if browser.settings.revealsSidebarOnHover, sidebarItem.isCollapsed, x <= 6 {
+            isPeeking = true
+            sidebarItem.isCollapsed = false
+        }
+    }
+
     @objc func toggleSidebar(_ sender: Any?) {
+        // Asked for while peeking: keep it open.
+        if isPeeking {
+            isPeeking = false
+            browser.settings.hidesSidebar = false
+            return
+        }
         let hide = !sidebarItem.isCollapsed
         browser.settings.hidesSidebar = hide
         sidebarItem.animator().isCollapsed = hide
@@ -336,4 +364,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSToo
             return nil
         }
     }
+}
+
+/// Hears where the pointer is over a window.
+private final class PointerWatch: NSResponder {
+    var moved: (CGFloat) -> Void = { _ in }
+    override func mouseMoved(with event: NSEvent) { moved(event.locationInWindow.x) }
+    override func mouseExited(with event: NSEvent) { moved(event.locationInWindow.x) }
 }
