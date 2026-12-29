@@ -23,6 +23,9 @@ jobs:
         os: ${{ fromJSON((github.event_name == 'push' || inputs.replay != '') && '["macos-26-intel", "macos-15-intel"]' || '["macos-26-intel", "macos-15-intel", "macos-26", "xcode-27"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ inputs.replay != '' && 150 || 30 }}
+    env:
+      # So a test that hangs has already said its name.
+      NSUnbufferedIO: "YES"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +57,7 @@ jobs:
             kill $watch 2> /dev/null
             echo "REPLAY $kind $sha $result"
             grep -E "error:|error :|Executed [0-9]+ test|Fatal error" "$log" | sed "s|$PWD/||g" | sort -u | tail -30
+            if [ "$result" = failed ]; then echo "LAST TESTS:"; grep "Test Case" "$log" | tail -3; fi
           done
           git checkout -qf --detach "$GITHUB_SHA"
       - name: Test
