@@ -25,7 +25,7 @@ final class MainMenuTests: XCTestCase {
     func testShortcuts() {
         for (key, title) in [
             "⌘T": "New Tab", "⌘N": "New Window", "⌘W": "Close Tab", "⇧⌘W": "Close Window",
-            "⇧⌘T": "Reopen Closed Tab", "⌘L": "Open Location…", "⌃⌘S": "Hide Sidebar", "⌘R": "Reload Page",
+            "⇧⌘T": "Reopen Closed Tab", "⌘L": "Open Location…", "⌘S": "Hide Sidebar", "⌘R": "Reload Page",
             "⌘D": "Add Bookmark", "⌘F": "Find…", "⌘G": "Find Next", "⇧⌘G": "Find Previous", "⌘+": "Zoom In", "⌘-": "Zoom Out",
             "⌘0": "Actual Size", "⌘P": "Print…", "⌘,": "Settings…", "⌘[": "Back", "⌘]": "Forward", "⌃⇥": "Show Next Tab", "⌃⇧⇥": "Show Previous Tab",
         ] {

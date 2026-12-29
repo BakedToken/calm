@@ -124,4 +124,28 @@ final class BrowserWindowTests: XCTestCase {
         XCTAssertEqual(browser.windows.first?.tabs.tabs.count, 1)
         XCTAssertEqual(browser.windows.first?.tabs.selected.url, url)
     }
+
+    func testPointerAtTheEdgeShowsTheHiddenSidebar() async throws {
+        let browser = Support.browser()
+        let window = browser.openWindow()
+        defer { window.close() }
+        window.toggleSidebar(nil)
+        try await Support.wait { window.sidebarIsHidden }
+
+        window.pointerMoved(to: 2)
+        XCTAssertTrue(window.sidebarIsHidden, "Off until asked for")
+
+        browser.settings.revealsSidebarOnHover = true
+        window.pointerMoved(to: 2)
+        XCTAssertFalse(window.sidebarIsHidden)
+        XCTAssertTrue(browser.settings.hidesSidebar, "Only showing, not kept")
+        window.pointerMoved(to: 600)
+        XCTAssertTrue(window.sidebarIsHidden)
+
+        window.pointerMoved(to: 2)
+        window.toggleSidebar(nil)
+        window.pointerMoved(to: 600)
+        XCTAssertFalse(window.sidebarIsHidden, "The key keeps it open")
+        XCTAssertFalse(browser.settings.hidesSidebar)
+    }
 }
