@@ -12,6 +12,8 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var isAskingOtherApp = false
     /// When this page last opened a tab.
     private var lastOpened = Date.distantPast
+    /// When "Download" was chosen from the right-click menu, until the window it leads to is asked for.
+    private var downloadAsked: Date?
     /// Answers to give if the tab closes while a question is open.
     private var waiting: [UUID: () -> Void] = [:]
 
@@ -25,6 +27,11 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         questions = 0
         stopped = false
         refusedOtherApp = false
+    }
+
+    /// The next window asked for, if it comes at once, is a file to download.
+    func downloadNextWindow() {
+        downloadAsked = Date()
     }
 
     // MARK: Going somewhere
@@ -112,6 +119,7 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        tab?.fillsWindow = false
         tab?.problem = .crashed(tab?.url)
     }
 
@@ -121,6 +129,14 @@ final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate {
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
+        if let asked = downloadAsked {
+            downloadAsked = nil
+            if Date().timeIntervalSince(asked) < 5 {
+                let downloads = tab?.browser.downloads
+                webView.startDownload(using: navigationAction.request) { downloads?.add($0) }
+                return nil
+            }
+        }
         // One click, one tab: WebKit would let a single click open any number of them.
         guard let tab, !stopped, tab.browser.now().timeIntervalSince(lastOpened) >= 1 else { return nil }
         lastOpened = tab.browser.now()

@@ -22,7 +22,10 @@ jobs:
         # Apple silicon Macs are scarce, so they're used only when the run is started by hand.
         os: ${{ fromJSON((github.event_name == 'push' || inputs.replay != '') && '["macos-26-intel", "macos-15-intel"]' || '["macos-26-intel", "macos-15-intel", "macos-26", "xcode-27"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.replay != '' && 150 || 30 }}
+    timeout-minutes: ${{ inputs.replay != '' && 150 || 60 }}
+    env:
+      # So a test that hangs has already said its name.
+      NSUnbufferedIO: "YES"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,11 +57,13 @@ jobs:
             kill $watch 2> /dev/null
             echo "REPLAY $kind $sha $result"
             grep -E "error:|error :|Executed [0-9]+ test|Fatal error" "$log" | sed "s|$PWD/||g" | sort -u | tail -30
+            if [ "$result" = failed ]; then echo "LAST TESTS:"; grep "Test Case" "$log" | tail -3; fi
           done
           git checkout -qf --detach "$GITHUB_SHA"
       - name: Test
         run: swift test --package-path Calm
-        timeout-minutes: 15
+        # On GitHub's Macs, macOS's icon service can keep the first dialog waiting for over ten minutes.
+        timeout-minutes: 40
       - name: Show where it crashed
         if: failure()
         run: Calm/scripts/show-crashes.sh

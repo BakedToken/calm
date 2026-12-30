@@ -19,12 +19,15 @@ for folder in WebKit Caches HTTPStorages Cookies "Application Support" "Saved Ap
 done
 places+=(${own[@]+"${own[@]}"})
 printf 'Looking in: %s\n' "${places[@]}"
+# How much there is to read, and any pipes or sockets, which would leave grep waiting for ever.
+du -shc "${places[@]}" 2> /dev/null || true
+find "${places[@]}" \( -type p -o -type s \) 2> /dev/null || true
 
 found=$({
   find "${places[@]}" -name "*$marker*" 2> /dev/null || true
-  grep -rlaF "$marker" "${places[@]}" 2> /dev/null || true
+  LC_ALL=C grep -D skip -rlaF "$marker" "${places[@]}" 2> /dev/null || true
   # The names of the sites visited are looked for only in Calm's own folders, where only Calm could have put them.
-  if [ ${#own[@]} -gt 0 ]; then grep -rlaF -e example.com -e duckduckgo.com "${own[@]}" 2> /dev/null || true; fi
+  if [ ${#own[@]} -gt 0 ]; then LC_ALL=C grep -D skip -rlaF -e example.com -e duckduckgo.com "${own[@]}" 2> /dev/null || true; fi
 } | sort -u)
 
 if [ -n "$found" ]; then

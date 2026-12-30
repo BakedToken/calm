@@ -21,7 +21,13 @@ final class PageArea: NSViewController {
     private let stack = NSStackView()
 
     override func loadView() {
-        view = NSView(frame: NSRect(x: 0, y: 0, width: 800, height: 700))
+        view = ColoredView(frame: NSRect(x: 0, y: 0, width: 800, height: 700))
+    }
+
+    /// Behind the find bar, the toolbar and a blank tab.
+    var color: NSColor? {
+        get { (view as? ColoredView)?.color }
+        set { (view as? ColoredView)?.color = newValue }
     }
 
     override func viewDidLoad() {
@@ -121,5 +127,17 @@ final class PageArea: NSViewController {
     @objc private func showFile() {
         guard let noticeFile else { return }
         NSWorkspace.shared.activateFileViewerSelecting([noticeFile])
+    }
+}
+
+private final class ColoredView: NSView {
+    var color: NSColor? {
+        didSet { if color != oldValue { needsDisplay = true } }
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let color else { return }
+        color.setFill()
+        dirtyRect.fill()
     }
 }

@@ -4,11 +4,6 @@ import WebKit
 
 enum Connection { case none, encrypted, notEncrypted }
 
-/// A web view that knows its tab.
-final class PageWebView: WKWebView {
-    weak var tab: BrowserTab?
-}
-
 /// One tab. It has no web view until something is opened in it.
 @MainActor
 @Observable
@@ -23,6 +18,8 @@ final class BrowserTab: Identifiable {
     var canGoForward = false
     var connection = Connection.none
     var lastSeen: Date
+    /// The page has asked for full screen, such as for a video.
+    var fillsWindow = false
     /// Something was typed into the page. Never what.
     @ObservationIgnored var hasTyping = false
 
@@ -90,6 +87,11 @@ final class BrowserTab: Identifiable {
         }
     }
     func stop() { webView?.stopLoading() }
+
+    func leaveFullScreen() {
+        fillsWindow = false
+        webView?.evaluateJavaScript(FullScreenFill.leave, completionHandler: nil)
+    }
 
     /// The words to offer a search for, when a typed address led nowhere.
     var searchOffer: String? {
@@ -163,6 +165,7 @@ final class BrowserTab: Identifiable {
     func committed(_ url: URL?) {
         committedURL = url
         hasTyping = false
+        fillsWindow = false
         sync()
     }
 
@@ -174,7 +177,8 @@ final class BrowserTab: Identifiable {
 
     private func sync() {
         guard let webView else { return }
-        url = problem?.failedURL ?? webView.url
+        // WebKit has no address until a first page arrives. Keep the one that was asked for.
+        url = problem?.failedURL ?? webView.url ?? url
         let pageTitle = problem == nil ? webView.title : nil
         title = pageTitle.flatMap { $0.isEmpty ? nil : $0 } ?? url?.shownAddress ?? "New tab"
         isLoading = webView.isLoading

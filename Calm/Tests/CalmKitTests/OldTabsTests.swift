@@ -112,8 +112,21 @@ final class OldTabsTests: XCTestCase {
             sound.play().then(() => document.title = 'Playing', error => document.title = 'Blocked ' + error);
             </script>
             """])
+        let first = tabs.selected
         let tab = background(server.url("/"))
-        try await Support.wait { tab.title.hasPrefix("Playing") || tab.title.hasPrefix("Blocked") }
+        // WebKit loads no sound until the page has been in a window, so it's looked at first.
+        tabs.select(tab)
+        do {
+            try await Support.wait { tab.title.hasPrefix("Playing") || tab.title.hasPrefix("Blocked") }
+        } catch {
+            let state = try? await tab.webView?.callAsyncJavaScript(
+                """
+                return [document.title, document.visibilityState, sound.paused, sound.readyState,
+                    sound.networkState, sound.error && sound.error.code].join(' ')
+                """, contentWorld: .page)
+            XCTFail("Sound page: \(String(describing: state))")
+            throw error
+        }
         XCTAssertEqual(tab.title, "Playing")
         var playing = false
         for _ in 0..<100 where !playing {
@@ -121,6 +134,8 @@ final class OldTabsTests: XCTestCase {
             if !playing { try await Task.sleep(for: .milliseconds(100)) }
         }
         XCTAssertTrue(playing)
+        tabs.select(first)
+        try await Support.wait { tab.webView?.window == nil }
         clock.now += 13 * hours
         await OldTabs.close(in: browser)
         XCTAssertTrue(isOpen(tab))

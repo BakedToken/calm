@@ -84,7 +84,7 @@ The user chose approach 1. After passkeys became a requirement, approach 4 was r
 ```
 
 - **Toolbar:** sidebar button, back, forward, address field, and the Focus timer. The timer shows only during a session.
-- **Sidebar:** bookmarks on top, open tabs below, the Focus switch at the bottom. The sidebar button or ⌃⌘S hides it, and the browser remembers the choice.
+- **Sidebar:** bookmarks on top, open tabs below, the Focus switch at the bottom. The sidebar button or ⌘S hides it, and the browser remembers the choice.
 - It uses Apple's standard buttons, fonts, colours and sidebar style, and follows the Mac's light or dark mode.
 - A new tab is blank, with the address field ready to type in.
 - Several windows can be open. All of them share bookmarks and Focus. **(my call)**

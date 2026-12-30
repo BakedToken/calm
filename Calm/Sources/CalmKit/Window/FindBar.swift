@@ -54,16 +54,38 @@ final class FindBar: NSView, NSSearchFieldDelegate {
     }
 
     func find(backwards: Bool = false) async {
-        guard let page = page(), !text.isEmpty else { return message.stringValue = "" }
+        guard let page = page(), !text.isEmpty else {
+            clearHighlights()
+            return message.stringValue = ""
+        }
+        let found = try? await page.callAsyncJavaScript(
+            FindScript.find, arguments: ["text": text, "step": backwards ? -1 : 1], contentWorld: FindScript.world)
+        if let counts = found as? [Int], counts.count == 2, counts[1] > 0 {
+            return message.stringValue = "\(counts[0]) of \(counts[1])"
+        }
+        // In a frame or a PDF, which the script doesn't read, WebKit can still jump to it.
         let configuration = WKFindConfiguration()
         configuration.backwards = backwards
         let result = try? await page.find(text, configuration: configuration)
         message.stringValue = result?.matchFound == true ? "" : "No matches"
     }
 
+    func clearHighlights() {
+        message.stringValue = ""
+        let page = page()
+        Task { _ = try? await page?.callAsyncJavaScript(FindScript.clear, contentWorld: FindScript.world) }
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        Task { await find() }
+    }
+
     @objc func findNext() { Task { await find() } }
     @objc func findPrevious() { Task { await find(backwards: true) } }
-    @objc func close() { onClose() }
+    @objc func close() {
+        clearHighlights()
+        onClose()
+    }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
         switch command {

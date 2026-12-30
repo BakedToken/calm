@@ -1,3 +1,6 @@
+import Foundation
+import WebKit
+
 /// A tab that was closed, kept in memory until Calm quits.
 struct ClosedTab {
     let url: URL
